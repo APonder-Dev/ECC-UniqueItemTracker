@@ -1,8 +1,10 @@
 package dev.aponder.uniqueitemtracker;
 
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import dev.aponder.uniqueitemtracker.ItemDatabase.ItemRecord;
 import dev.aponder.uniqueitemtracker.ItemDatabase.Sighting;
@@ -17,7 +19,10 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.loader.api.FabricLoader;
 import com.mojang.blaze3d.platform.InputConstants;
+//? if >=26.1 {
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+//?} else
+/*import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;*/
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -34,8 +39,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 public class UniqueItemTrackerClient implements ClientModInitializer, TrackerActions {
 	public static final String MOD_ID = "uniqueitemtracker";
@@ -60,8 +63,16 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 		scanner = new ItemScanner(db, config);
 		LOGGER.info("Loaded {} tracked item IDs", db.size());
 
-		openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.uniqueitemtracker.open", InputConstants.KEY_U,
-				KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"))));
+		KeyMapping openKeyMapping;
+		//? if >=1.21.11 {
+		openKeyMapping = new KeyMapping("key.uniqueitemtracker.open", InputConstants.KEY_U,
+				KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main")));
+		//?} else
+		/*openKeyMapping = new KeyMapping("key.uniqueitemtracker.open", InputConstants.KEY_U, KeyMapping.CATEGORY_MISC);*/
+		//? if >=26.1 {
+		openKey = KeyMappingHelper.registerKeyMapping(openKeyMapping);
+		//?} else
+		/*openKey = KeyBindingHelper.registerKeyBinding(openKeyMapping);*/
 
 		ClientTickEvents.END_CLIENT_TICK.register(scanner::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -189,6 +200,15 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 				LOGGER.warn("Failed to move old data from {}", oldDir, e);
 			}
 		}
+	}
+
+	// Brigadier's own literal/argument need a type witness here, or S infers as Object.
+	private static LiteralArgumentBuilder<FabricClientCommandSource> literal(String name) {
+		return LiteralArgumentBuilder.literal(name);
+	}
+
+	private static <T> RequiredArgumentBuilder<FabricClientCommandSource, T> argument(String name, ArgumentType<T> type) {
+		return RequiredArgumentBuilder.argument(name, type);
 	}
 
 	private LiteralArgumentBuilder<FabricClientCommandSource> commandTree(String name) {

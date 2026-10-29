@@ -223,7 +223,7 @@ public class ItemScanner {
 	}
 
 	private static void strayAlert(Minecraft client, ItemRecord r, String where) {
-		client.player.sendSystemMessage(Component.literal("§c[Unique Items] §fYour §b" + r.label() + " §fwas seen: §e" + where));
+		ClientChat.send(client.player, Component.literal("§c[Unique Items] §fYour §b" + r.label() + " §fwas seen: §e" + where));
 		client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0f));
 		UniqueItemTrackerClient.LOGGER.info("Stray item {} seen: {}", r.id, where);
 	}
@@ -236,11 +236,11 @@ public class ItemScanner {
 			if (newThisTick.size() <= 3) {
 				for (ItemRecord r : newThisTick) {
 					Sighting s = r.lastSighting();
-					client.player.sendSystemMessage(Component.literal("§6[Unique Items] §fNew " + r.category.toLowerCase()
+					ClientChat.send(client.player, Component.literal("§6[Unique Items] §fNew " + r.category.toLowerCase()
 							+ ": §b" + r.label() + " §7- " + (s == null ? "" : s.describe())));
 				}
 			} else {
-				client.player.sendSystemMessage(Component.literal("§6[Unique Items] §fLogged §b" + newThisTick.size()
+				ClientChat.send(client.player, Component.literal("§6[Unique Items] §fLogged §b" + newThisTick.size()
 						+ "§f new IDs §7(/uit list)"));
 			}
 		}

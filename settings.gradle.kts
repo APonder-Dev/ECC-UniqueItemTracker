@@ -21,11 +21,9 @@ plugins {
 
 stonecutter {
 	create(rootProject) {
-		// Wired up now: both already on the current GuiGraphicsExtractor/KeyEvent GUI API, so this
-		// proves the Stonecutter mechanism without also needing the 1.21.x API port.
-		// 1.21.1 and 1.21.11 are pre-staged in stonecutter.properties.toml and can be added here
-		// once the old-API restructure (TrackerScreen/SettingsScreen/UniqueItemTrackerClient) lands.
-		versions("26.1", "26.3")
+		// 26.1/26.3: current GuiGraphicsExtractor/KeyEvent GUI API.
+		// 1.21.1/1.21.11: old Screen.render/GuiGraphics API. See COMPATIBILITY.md.
+		versions("1.21.1", "1.21.11", "26.1", "26.3")
 		vcsVersion = "26.3"
 	}
 }

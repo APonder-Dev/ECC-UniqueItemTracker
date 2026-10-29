@@ -7,8 +7,10 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import com.mojang.blaze3d.platform.InputConstants;
+//? if >=1.21.11 {
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+//?}
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -308,7 +310,8 @@ public class TrackerScreen extends Screen {
 		drawList(graphics, mouseX, mouseY);
 		drawDetails(graphics);
 		if (playerPopupOpen) {
-			// Above the list's item icons.
+			// Above the list's item icons. No stratum system pre-1.21.11; draw order already does it.
+			//? if >=1.21.11
 			graphics.nextStratum();
 			drawPlayerPopup(graphics, mouseX, mouseY);
 		}
@@ -598,31 +601,32 @@ public class TrackerScreen extends Screen {
 
 	// ---- input ----
 
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (playerPopupOpen) {
-			if (inPopup(event.x(), event.y())) {
-				int row = (int) ((event.y() - popupTop() - 2 + popupScroll) / POPUP_ROW);
-				if (row == 0) {
-					setPlayerFilter(null);
-				} else if (row > 0 && row <= popupPlayers.size()) {
-					setPlayerFilter(popupPlayers.get(row - 1).getKey());
-				}
-				return true;
-			}
-			if (!playerButton.isMouseOver(event.x(), event.y())) {
-				// Clicking anywhere else just closes the list.
-				playerPopupOpen = false;
-				return true;
-			}
+	/** True if handled: the player-filter popup is open and ate this click. */
+	private boolean handlePopupClick(double mouseX, double mouseY) {
+		if (!playerPopupOpen) {
+			return false;
 		}
-		if (super.mouseClicked(event, doubleClick)) {
+		if (inPopup(mouseX, mouseY)) {
+			int row = (int) ((mouseY - popupTop() - 2 + popupScroll) / POPUP_ROW);
+			if (row == 0) {
+				setPlayerFilter(null);
+			} else if (row > 0 && row <= popupPlayers.size()) {
+				setPlayerFilter(popupPlayers.get(row - 1).getKey());
+			}
 			return true;
 		}
-		double mx = event.x();
-		double my = event.y();
-		if (mx >= listLeft() && mx < listRight() - 5 && my >= panelTop() && my < panelBottom()) {
-			int index = (int) ((my - panelTop() - 1 + listScroll) / ROW_HEIGHT);
+		if (!playerButton.isMouseOver(mouseX, mouseY)) {
+			// Clicking anywhere else just closes the list.
+			playerPopupOpen = false;
+			return true;
+		}
+		return false;
+	}
+
+	/** True if handled: the click landed on a row in the item list. */
+	private boolean handleListClick(double mouseX, double mouseY) {
+		if (mouseX >= listLeft() && mouseX < listRight() - 5 && mouseY >= panelTop() && mouseY < panelBottom()) {
+			int index = (int) ((mouseY - panelTop() - 1 + listScroll) / ROW_HEIGHT);
 			if (index >= 0 && index < results.size()) {
 				select(results.get(index).id);
 				return true;
@@ -630,6 +634,30 @@ public class TrackerScreen extends Screen {
 		}
 		return false;
 	}
+
+	//? if >=1.21.11 {
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (handlePopupClick(event.x(), event.y())) {
+			return true;
+		}
+		if (super.mouseClicked(event, doubleClick)) {
+			return true;
+		}
+		return handleListClick(event.x(), event.y());
+	}
+	//?} else {
+	/*@Override
+	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (handlePopupClick(mouseX, mouseY)) {
+			return true;
+		}
+		if (super.mouseClicked(mouseX, mouseY, button)) {
+			return true;
+		}
+		return handleListClick(mouseX, mouseY);
+	}*/
+	//?}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
@@ -741,14 +769,13 @@ public class TrackerScreen extends Screen {
 		statusTicks = 100;
 	}
 
-	@Override
-	public boolean keyPressed(KeyEvent event) {
-		if (playerPopupOpen && event.key() == InputConstants.KEY_ESCAPE) {
+	/** True if handled: a list-navigation or popup-closing key. */
+	private boolean handleKeyPressed(int key) {
+		if (playerPopupOpen && key == InputConstants.KEY_ESCAPE) {
 			playerPopupOpen = false;
 			return true;
 		}
 		if (!playerPopupOpen && !results.isEmpty()) {
-			int key = event.key();
 			if (key == InputConstants.KEY_UP) {
 				moveSelection(-1);
 				return true;
@@ -776,8 +803,26 @@ public class TrackerScreen extends Screen {
 				return true;
 			}
 		}
+		return false;
+	}
+
+	//? if >=1.21.11 {
+	@Override
+	public boolean keyPressed(KeyEvent event) {
+		if (handleKeyPressed(event.key())) {
+			return true;
+		}
 		return super.keyPressed(event);
 	}
+	//?} else {
+	/*@Override
+	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+		if (handleKeyPressed(keyCode)) {
+			return true;
+		}
+		return super.keyPressed(keyCode, scanCode, modifiers);
+	}*/
+	//?}
 
 	/** Rows fully visible in the list panel at once, for Page Up/Down. */
 	private int visibleRows() {
