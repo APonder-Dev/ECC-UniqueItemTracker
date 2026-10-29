@@ -163,7 +163,7 @@ public class TrackerScreen extends Screen {
 		}).bounds(PAD + 178, buttonY, 100, 20).build());
 		armedButton = null;
 		addRenderableWidget(Button.builder(Component.literal("Settings"), b ->
-						minecraft.gui.setScreen(new SettingsScreen(this, config, actions)))
+						ClientScreens.set(minecraft, new SettingsScreen(this, config, actions)))
 				.bounds(width - PAD - 80 - 4 - 70, buttonY, 70, 20).build());
 		addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose())
 				.bounds(width - PAD - 80, buttonY, 80, 20).build());

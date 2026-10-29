@@ -11,9 +11,9 @@
 		"client": ["dev.aponder.uniqueitemtracker.UniqueItemTrackerClient"]
 	},
 	"depends": {
-		"fabricloader": ">=0.19.5",
+		"fabricloader": ">=${loader_dep}",
 		"minecraft": "${minecraft_dep}",
-		"java": ">=25",
+		"java": ">=${java_dep}",
 		"fabric-api": "*"
 	}
 }

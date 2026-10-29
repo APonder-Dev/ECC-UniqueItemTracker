@@ -66,12 +66,12 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 		ClientTickEvents.END_CLIENT_TICK.register(scanner::tick);
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (openKey.consumeClick()) {
-				if (client.gui.screen() == null) {
+				if (ClientScreens.get(client) == null) {
 					openScreen(client, "");
 				}
 			}
 			if (pendingScreen != null) {
-				client.gui.setScreen(pendingScreen.get());
+				ClientScreens.set(client, pendingScreen.get());
 				pendingScreen = null;
 			}
 		});
@@ -103,7 +103,7 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 	}
 
 	private void openScreen(Minecraft client, String query) {
-		client.gui.setScreen(new TrackerScreen(db, config, this, query));
+		ClientScreens.set(client, new TrackerScreen(db, config, this, query));
 	}
 
 	// ---- TrackerActions ----

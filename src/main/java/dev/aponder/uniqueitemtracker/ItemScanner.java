@@ -107,7 +107,7 @@ public class ItemScanner {
 	}
 
 	private void scanContainer(Minecraft client) {
-		if (!(client.gui.screen() instanceof AbstractContainerScreen<?> screen)
+		if (!(ClientScreens.get(client) instanceof AbstractContainerScreen<?> screen)
 				|| screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen) {
 			return;
 		}
