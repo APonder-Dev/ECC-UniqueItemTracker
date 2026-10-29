@@ -1,0 +1,19 @@
+{
+	"schemaVersion": 1,
+	"id": "uniqueitemtracker",
+	"version": "${version}",
+	"name": "Unique Item Tracker",
+	"description": "Logs every uniquely-IDed tool, weapon, armour piece and item you see: who holds it, where, and when.",
+	"authors": ["Anthony"],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["dev.aponder.uniqueitemtracker.UniqueItemTrackerClient"]
+	},
+	"depends": {
+		"fabricloader": ">=0.19.5",
+		"minecraft": "${minecraft_dep}",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
