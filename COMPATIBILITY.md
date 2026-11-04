@@ -20,7 +20,7 @@ Everything below is confirmed by actually compiling and testing that version (`.
 26.2. Confirmed by decompiling both versions' `Minecraft.class` - not from secondary sources.
 
 Handled by `ClientScreens.get(Minecraft)` / `ClientScreens.set(Minecraft, Screen)`
-([src/main/java/dev/aponder/uniqueitemtracker/ClientScreens.java](src/main/java/dev/aponder/uniqueitemtracker/ClientScreens.java)),
+([src/main/java/dev/aponder/uniqueitemtracker/compat/ClientScreens.java](src/main/java/dev/aponder/uniqueitemtracker/compat/ClientScreens.java)),
 called from `ItemScanner`, `SettingsScreen`, `TrackerScreen` and `UniqueItemTrackerClient` instead
 of touching `Minecraft.gui`/`Minecraft.screen` directly.
 
@@ -76,6 +76,36 @@ mentioned the headline rename):
 All four are handled as text `replacements` in `stonecutter.gradle.kts` except the `KeyMapping`
 category change, which needed an actual `//? if >=1.21.11` branch in `UniqueItemTrackerClient.java`
 since the constructor call itself differs, not just a renamed identifier.
+
+## Widening 1.21.x coverage (1.21.2-1.21.10): not a simple range-widen
+
+Investigated 2026-11-04 by actually compiling probe `//? if` nodes for 1.21.2, 1.21.3, 1.21.5,
+1.21.8, 1.21.9, and 1.21.10 against the old (pre-26.1/pre-1.21.11) API branch this mod's 1.21.1
+and 1.21.11 nodes share. The result is **not monotonic** - it does not simply get "newer" from
+1.21.1 to 1.21.11 - so widening the existing range is real porting work, not a config change:
+
+- **1.21.1**: baseline. `BuiltInRegistries.ITEM.get(ResourceLocation)` returns `Item` directly;
+  old `Screen.render`/`GuiGraphics`; old `mouseClicked`/`keyPressed` raw-primitive signatures;
+  `KeyMapping.CATEGORY_MISC` exists.
+- **1.21.2 through at least 1.21.8**: `BuiltInRegistries.ITEM.get(...)` already returns
+  `Optional<Reference<Item>>` instead of `Item` - confirmed broken as early as 1.21.2, the very
+  next patch after 1.21.1. Everything else (GUI, input events, `KeyMapping.CATEGORY_MISC`) is
+  still exactly like 1.21.1 at 1.21.8.
+- **1.21.9 and 1.21.10**: already use the *new* `GuiGraphicsExtractor`/`extractRenderState` GUI
+  API, the new `mouseClicked(MouseButtonEvent, boolean)`/`keyPressed(KeyEvent)` signatures, and
+  `KeyMapping.Category` (no more `CATEGORY_MISC`) - the same shape as 26.1+, not 1.21.11. Still
+  uses `ResourceLocation`, not `Identifier`.
+- **1.21.11**: reverts to the 1.21.1-style old GUI/input/`KeyMapping` API (confirmed earlier,
+  see above) while adding `Identifier` and `BuiltInRegistries.ITEM.getValue(...)`. It is closer
+  to 1.21.1 than to 1.21.9/1.21.10 immediately before it.
+
+Net effect: properly covering 1.21.2-1.21.10 needs at least three more eras handled (the registry
+`Optional` change, and the 1.21.9/1.21.10 "early" GUI+input+KeyMapping rewrite), on top of the two
+already handled for 1.21.1/1.21.11/26.x. Deferred for v1.0.0 as a result - revisit as a follow-up
+release, and re-probe rather than trust this summary once any new version is actually wired up,
+since several boundaries here (e.g. the upper edge of the 1.21.2-1.21.8 Optional-registry era, and
+the lower edge of the 1.21.9/1.21.10 early-rewrite era) were narrowed to a single patch but not
+exhaustively checked between every version in the gaps (1.21.4, 1.21.6, 1.21.7).
 
 ## Fabric API / loader coordinates
 
