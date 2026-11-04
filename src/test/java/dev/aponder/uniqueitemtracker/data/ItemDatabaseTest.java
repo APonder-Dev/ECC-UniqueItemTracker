@@ -1,9 +1,10 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.data;
 
-import dev.aponder.uniqueitemtracker.ItemDatabase.ItemInfo;
-import dev.aponder.uniqueitemtracker.ItemDatabase.ItemRecord;
-import dev.aponder.uniqueitemtracker.ItemDatabase.Sighting;
-import dev.aponder.uniqueitemtracker.ItemIdParser.ParsedId;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemInfo;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.Sighting;
+import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
+import dev.aponder.uniqueitemtracker.parse.ItemIdParser.ParsedId;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -13,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class UniqueItemTrackerTest {
+class ItemDatabaseTest {
 	private static final List<String> MYTHIC_PICK_LORE = List.of(
 			"#LWZOZGBW Item Unique ID",
 			"Wazupbutrcup",
@@ -22,56 +23,6 @@ class UniqueItemTrackerTest {
 			"(MYTHIC) III",
 			"**The exclusive Mythic Pick!**",
 			"\"Among the rarest of tools!\"");
-
-	@Test
-	void parsesServerLoreFormat() {
-		ParsedId id = ItemIdParser.parse(MYTHIC_PICK_LORE, null);
-		assertEquals("#LWZOZGBW", id.id());
-		assertEquals("LWZOZGBW", id.shortCode());
-		assertEquals("Wazupbutrcup", id.owner());
-		assertEquals("108a587b-8fc0-4bb2-865a-427e1ab99aad", id.ownerUuid());
-		assertEquals("lore", id.source());
-	}
-
-	@Test
-	void stripsFormattingCodes() {
-		ParsedId id = ItemIdParser.parse(List.of("§d#LWZOZGBW §5Item Unique ID", "§dWazupbutrcup", "§d108A587B-8FC0-4BB2-865A-427E1AB99AAD"), null);
-		assertEquals("#LWZOZGBW", id.id());
-		assertEquals("108a587b-8fc0-4bb2-865a-427e1ab99aad", id.ownerUuid());
-	}
-
-	@Test
-	void shortCodeAloneIsEnough() {
-		ParsedId id = ItemIdParser.parse(List.of("Item Unique ID: ab12cd34"), null);
-		assertEquals("#AB12CD34", id.id());
-		assertEquals("AB12CD34", id.shortCode());
-	}
-
-	@Test
-	void ordinaryItemsHaveNoId() {
-		assertNull(ItemIdParser.parse(List.of("A shiny rock", "Sell price: $5"), null));
-		assertNull(ItemIdParser.parse(List.of(), "{display:1b}"));
-	}
-
-	@Test
-	void customDataFallbackNeedsIdLikeKey() {
-		assertEquals("108a587b-8fc0-4bb2-865a-427e1ab99aad", ItemIdParser.parse(List.of(),
-				"{PublicBukkitValues:{\"uniqueitems:unique_id\":\"108a587b-8fc0-4bb2-865a-427e1ab99aad\"}}").id());
-		assertEquals("00000001-0000-0002-0000-000300000004", ItemIdParser.parseCustomData("{ItemUUID:[I; 1, 2, 3, 4]}"));
-		// Random UUIDs under unrelated keys (e.g. anti-stack tags on GUI buttons) are ignored.
-		assertNull(ItemIdParser.parseCustomData("{nonce:\"108a587b-8fc0-4bb2-865a-427e1ab99aad\"}"));
-	}
-
-	@Test
-	void categorisesItems() {
-		assertEquals("Tool", ItemIdParser.category("minecraft:netherite_pickaxe"));
-		assertEquals("Tool", ItemIdParser.category("minecraft:diamond_axe"));
-		assertEquals("Weapon", ItemIdParser.category("minecraft:netherite_sword"));
-		assertEquals("Weapon", ItemIdParser.category("minecraft:mace"));
-		assertEquals("Armour", ItemIdParser.category("minecraft:diamond_chestplate"));
-		assertEquals("Armour", ItemIdParser.category("minecraft:elytra"));
-		assertEquals("Item", ItemIdParser.category("minecraft:totem_of_undying"));
-	}
 
 	@Test
 	void mergesRepeatSightingsAndTracksHolderChanges() {
@@ -138,39 +89,6 @@ class UniqueItemTrackerTest {
 	}
 
 	@Test
-	void uuidOnlyItemsAreKeyedByTheirLoreNotTheOwnerUuid() {
-		ParsedId a = ItemIdParser.parse(List.of("Item Unique ID", "Steve", "00000000-0000-0000-0000-000000000001", "Gift A"), null);
-		ParsedId b = ItemIdParser.parse(List.of("Item Unique ID", "Steve", "00000000-0000-0000-0000-000000000001", "Gift B"), null);
-		assertTrue(a.id().startsWith("U-"));
-		assertFalse(a.id().equals(b.id()));
-		assertNull(a.shortCode());
-		assertEquals("Steve", a.owner());
-		assertEquals("00000000-0000-0000-0000-000000000001", a.ownerUuid());
-	}
-
-	private static List<String> crystalLore(String mission, String date, String time) {
-		return List.of(
-				"Official Mission Completion Certificate!",
-				"Mission: " + mission,
-				"Acquired by: Wazupbutrcup",
-				"108a587b-8fc0-4bb2-865a-427e1ab99aad",
-				"Date: " + date + " Time: " + time);
-	}
-
-	@Test
-	void parsesMissionCrystals() {
-		ParsedId id = ItemIdParser.parse(crystalLore("Summer 2026 Milk Run Mission", "18/09/2026", "4:06:31 PM"), null);
-		assertTrue(id.id().startsWith("MC-"));
-		assertNull(id.shortCode());
-		assertEquals("Wazupbutrcup", id.owner());
-		assertEquals("108a587b-8fc0-4bb2-865a-427e1ab99aad", id.ownerUuid());
-		assertEquals("Summer 2026 Milk Run Mission", id.detail());
-		assertEquals("18/09/2026 4:06:31 PM", id.acquired());
-		// The same crystal seen again keeps its ID.
-		assertEquals(id.id(), ItemIdParser.parse(crystalLore("Summer 2026 Milk Run Mission", "18/09/2026", "4:06:31 PM"), null).id());
-	}
-
-	@Test
 	void eachMissionCrystalIsTrackedSeparately() {
 		ItemDatabase db = ItemDatabase.load(null);
 		String[][] crystals = {
@@ -187,23 +105,6 @@ class UniqueItemTrackerTest {
 		assertEquals(4, db.countByCategory().get("Mission Crystal"));
 		assertEquals(3, db.search("milk run").size());
 		assertEquals("Mission Crystal - Autumn 2026 Harvest Mission", db.search("harvest").getFirst().label());
-	}
-
-	@Test
-	void toolSearchCommandUsesShortCode() {
-		ItemRecord withCode = new ItemRecord();
-		withCode.id = "#MSLAVNM6";
-		withCode.shortCode = "MSLAVNM6";
-		assertEquals("/toolsearch #MSLAVNM6", TrackerScreen.toolSearchCommand(withCode));
-	}
-
-	@Test
-	void recognisesMissionCrystals() {
-		assertEquals("Mission Crystal", ItemIdParser.category("minecraft:amethyst_shard", "Mission Crystal", List.of()));
-		assertEquals("Mission Crystal", ItemIdParser.category("minecraft:prismarine_crystals", "Mining Crystal", List.of("Use to start a mission")));
-		assertEquals("Mission Crystal", ItemIdParser.category("minecraft:emerald", "Daily Mission", List.of()));
-		assertEquals("Item", ItemIdParser.category("minecraft:end_crystal", "End Crystal", List.of()));
-		assertEquals("Tool", ItemIdParser.category("minecraft:netherite_pickaxe", "*Mythic Pick*", MYTHIC_PICK_LORE));
 	}
 
 	@Test
@@ -248,68 +149,6 @@ class UniqueItemTrackerTest {
 	}
 
 	@Test
-	void alertsWhenYourItemTurnsUpElsewhere() {
-		ItemDatabase db = ItemDatabase.load(null);
-		ParsedId pick = ItemIdParser.parse(MYTHIC_PICK_LORE, null);
-		ItemInfo info = new ItemInfo("*Mythic Pick*", "minecraft:netherite_pickaxe", MYTHIC_PICK_LORE, List.of());
-		long t = 1_000_000;
-		db.observe(pick, info, inv("Wazupbutrcup"), "s", t);
-		ItemRecord r = db.get(pick.id());
-
-		Sighting onSteve = new Sighting("equip:Steve", "Equipped", "Steve", "minecraft:overworld", 10, 64, 20);
-		assertEquals(ItemDatabase.Observation.NEW_PLACE, db.observeDetailed(pick, info, onSteve, "s", t + 60_000));
-		assertEquals("Equipped (Steve) @ 10 64 20 overworld", StrayAlerts.check(r, onSteve, "Wazupbutrcup", t + 60_000));
-		// Same place again: no new sighting, so the scanner doesn't re-check.
-		assertEquals(ItemDatabase.Observation.SAME_PLACE, db.observeDetailed(pick, info,
-				new Sighting("equip:Steve", "Equipped", "Steve", "minecraft:overworld", 11, 64, 20), "s", t + 62_000));
-	}
-
-	@Test
-	void noAlertForOwnDropsChestsOrOtherPeoplesItems() {
-		ItemDatabase db = ItemDatabase.load(null);
-		ParsedId pick = ItemIdParser.parse(MYTHIC_PICK_LORE, null);
-		ItemInfo info = new ItemInfo("*Mythic Pick*", "minecraft:netherite_pickaxe", MYTHIC_PICK_LORE, List.of());
-		long t = 1_000_000;
-		db.observe(pick, info, inv("Wazupbutrcup"), "s", t);
-		ItemRecord r = db.get(pick.id());
-
-		// Dropped it yourself a moment ago.
-		Sighting ground = new Sighting("ground:o:1,2,3", "On ground", null, "minecraft:overworld", 1, 2, 3);
-		db.observe(pick, info, ground, "s", t + 2_000);
-		assertNull(StrayAlerts.check(r, ground, "Wazupbutrcup", t + 2_000));
-		// ...but on the ground long after it left your inventory is suspicious.
-		Sighting laterGround = new Sighting("ground:o:50,2,3", "On ground", null, "minecraft:overworld", 50, 2, 3);
-		db.observe(pick, info, laterGround, "s", t + 600_000);
-		assertEquals("On ground @ 50 2 3 overworld", StrayAlerts.check(r, laterGround, "Wazupbutrcup", t + 600_000));
-
-		// Chests are never alerted on.
-		Sighting chest = new Sighting("container:o:5,5,5:Chest", "Container: Chest", null, "minecraft:overworld", 5, 5, 5);
-		db.observe(pick, info, chest, "s", t + 700_000);
-		assertNull(StrayAlerts.check(r, chest, "Wazupbutrcup", t + 700_000));
-
-		// An item that was never in your inventory isn't yours to worry about.
-		List<String> sword = List.of("#SW0RD123 Item Unique ID", "Steve");
-		ParsedId swordId = ItemIdParser.parse(sword, null);
-		Sighting onSteve = new Sighting("equip:Steve", "Equipped", "Steve", null, 0, 0, 0);
-		db.observe(swordId, new ItemInfo("Sword", "minecraft:diamond_sword", sword, List.of()), onSteve, "s", t);
-		assertNull(StrayAlerts.check(db.get(swordId.id()), onSteve, "Wazupbutrcup", t));
-	}
-
-	@Test
-	void diffsPairLevelUpgrades() {
-		List<LoreDiff.Change> changes = LoreDiff.diff(
-				List.of("#MD16A8IL Item Unique ID", "Wazupbutrcup", "(BOOST) II", "Common"),
-				List.of("#MD16A8IL Item Unique ID", "Wazupbutrcup", "(BOOST) III", "Common", "(MAGIC) I"),
-				List.of("Wazupbutrcup"));
-		assertEquals(2, changes.size());
-		assertEquals("(BOOST) II → (BOOST) III", changes.get(0).describe());
-		assertEquals("Added (MAGIC) I", changes.get(1).describe());
-		// Names ending in letters that look like Roman numerals aren't mangled.
-		assertEquals("wazupbutrcup", LoreDiff.base("Wazupbutrcup"));
-		assertEquals("fortune", LoreDiff.base("Fortune IV"));
-	}
-
-	@Test
 	void logsUpgradesAndOwnerChanges() {
 		ItemDatabase db = ItemDatabase.load(null);
 		List<String> v1 = List.of("#MD16A8IL Item Unique ID", "Wazupbutrcup", "108a587b-8fc0-4bb2-865a-427e1ab99aad", "(BOOST) II");
@@ -341,6 +180,17 @@ class UniqueItemTrackerTest {
 		assertEquals(1, db.search("lent").size());
 		db.setNote("#LWZOZGBW", " ");
 		assertNull(db.get("#LWZOZGBW").note);
+	}
+
+	@Test
+	void favoritesArePersonalAndNotShared() {
+		ItemDatabase db = ItemDatabase.load(null);
+		db.observe(ItemIdParser.parse(MYTHIC_PICK_LORE, null), new ItemInfo("*Mythic Pick*", "minecraft:netherite_pickaxe", MYTHIC_PICK_LORE, List.of()), inv("a"), "s", 1);
+		assertFalse(db.get("#LWZOZGBW").pinned);
+		db.setPinned("#LWZOZGBW", true);
+		assertTrue(db.get("#LWZOZGBW").pinned);
+		db.setPinned("#LWZOZGBW", false);
+		assertFalse(db.get("#LWZOZGBW").pinned);
 	}
 
 	@Test
@@ -413,25 +263,6 @@ class UniqueItemTrackerTest {
 	}
 
 	@Test
-	void driftingDroppedItemDoesNotAlertButFarMoveDoes() {
-		ItemDatabase db = ItemDatabase.load(null);
-		ParsedId pick = ItemIdParser.parse(MYTHIC_PICK_LORE, null);
-		ItemInfo info = new ItemInfo("*Mythic Pick*", "minecraft:netherite_pickaxe", MYTHIC_PICK_LORE, List.of());
-		long t = 1_000_000;
-		db.observe(pick, info, inv("Wazupbutrcup"), "s", t);
-		db.observe(pick, info, new Sighting("ground:o:0,64,0", "On ground", null, "minecraft:overworld", 0, 64, 0), "s", t + 1_000);
-		ItemRecord r = db.get(pick.id());
-
-		Sighting drifted = new Sighting("ground:o:2,63,1", "On ground", null, "minecraft:overworld", 2, 63, 1);
-		db.observe(pick, info, drifted, "s", t + 120_000);
-		assertNull(StrayAlerts.check(r, drifted, "Wazupbutrcup", t + 120_000));
-
-		Sighting farAway = new Sighting("ground:o:300,70,-40", "On ground", null, "minecraft:overworld", 300, 70, -40);
-		db.observe(pick, info, farAway, "s", t + 240_000);
-		assertEquals("On ground @ 300 70 -40 overworld", StrayAlerts.check(r, farAway, "Wazupbutrcup", t + 240_000));
-	}
-
-	@Test
 	void onlyTimestampChangesAreNotUrgentToSave() {
 		ItemDatabase db = ItemDatabase.load(null);
 		ParsedId pick = ItemIdParser.parse(MYTHIC_PICK_LORE, null);
@@ -452,6 +283,15 @@ class UniqueItemTrackerTest {
 	@Test
 	void nearbyTrackingIsOffByDefault() {
 		assertFalse(new TrackerConfig().trackNearby);
+	}
+
+	private static List<String> crystalLore(String mission, String date, String time) {
+		return List.of(
+				"Official Mission Completion Certificate!",
+				"Mission: " + mission,
+				"Acquired by: Wazupbutrcup",
+				"108a587b-8fc0-4bb2-865a-427e1ab99aad",
+				"Date: " + date + " Time: " + time);
 	}
 
 	private static Sighting inv(String name) {

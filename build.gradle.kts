@@ -3,8 +3,12 @@ plugins {
 	id("dev.kikugie.loom-back-compat")
 }
 
+repositories {
+	maven("https://maven.terraformersmc.com/releases/") { name = "TerraformersMC" } // ModMenu
+}
+
 // DO NOT set group = ... here - Stonecutter manages it from stonecutter.properties.toml.
-version = "${property("mod.version")}+${sc.current.version}"
+version = "${property("mod.version")}-mc${sc.current.version}"
 base.archivesName = property("mod.id") as String
 
 val requiredJava: JavaVersion = when {
@@ -21,6 +25,9 @@ dependencies {
 	// `mod...` works even on 26.1+ - loom-back-compat converts it as needed.
 	modImplementation("net.fabricmc:fabric-loader:${property("deps.fabric_loader")}")
 	modImplementation("net.fabricmc.fabric-api:fabric-api:${sc.properties.get<String>("deps.fabric_api")}")
+	// Optional: only wired at compile time so the Settings screen shows up in the Mods menu.
+	// Never bundled or required - the mod works fine without ModMenu installed.
+	modCompileOnly("com.terraformersmc:modmenu:${sc.properties.get<String>("deps.modmenu")}")
 
 	testImplementation(platform("org.junit:junit-bom:5.13.4"))
 	testImplementation("org.junit.jupiter:junit-jupiter")
@@ -51,7 +58,7 @@ tasks {
 		val props = buildMap {
 			put("version", sc.properties.get<String>("mod.version"))
 			put("minecraft_dep", sc.properties.get<String>("mod.mc_compat"))
-			put("java_dep", requiredJava.majorVersion.toString())
+			put("java_dep", requiredJava.majorVersion)
 			put("loader_dep", sc.properties.get<String>("deps.fabric_loader"))
 		}
 		inputs.properties(props)

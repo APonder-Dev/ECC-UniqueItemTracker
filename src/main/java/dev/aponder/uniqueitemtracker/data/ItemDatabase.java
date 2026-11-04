@@ -1,8 +1,11 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.data;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
+import dev.aponder.uniqueitemtracker.UniqueItemTrackerClient;
+import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
+import dev.aponder.uniqueitemtracker.parse.LoreDiff;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -49,6 +52,8 @@ public class ItemDatabase {
 		public List<ItemChange> changes = new ArrayList<>();
 		/** Your own note or tags; never included in share files. */
 		public String note;
+		/** Your own favorite flag; never included in share files. */
+		public boolean pinned;
 
 		public Sighting lastSighting() {
 			return sightings.isEmpty() ? null : sightings.getLast();
@@ -346,6 +351,15 @@ public class ItemDatabase {
 		}
 	}
 
+	/** Sets or clears your favorite flag on an item. */
+	public void setPinned(String id, boolean pinned) {
+		ItemRecord r = items.get(id);
+		if (r != null && r.pinned != pinned) {
+			r.pinned = pinned;
+			dirty = true;
+		}
+	}
+
 	public ItemRecord get(String id) {
 		return items.get(id);
 	}
@@ -517,6 +531,7 @@ public class ItemDatabase {
 		for (ItemRecord r : items.values()) {
 			ItemRecord copy = GSON.fromJson(GSON.toJsonTree(r), ItemRecord.class);
 			copy.note = null;
+			copy.pinned = false;
 			share.items.add(copy);
 		}
 		Files.createDirectories(file.getParent());
@@ -552,6 +567,7 @@ public class ItemDatabase {
 				continue;
 			}
 			theirs.note = null;
+			theirs.pinned = false;
 			if (theirs.sightings == null) {
 				theirs.sightings = new ArrayList<>();
 			}
@@ -635,7 +651,7 @@ public class ItemDatabase {
 	public Path exportCsv(Path file) throws IOException {
 		Files.createDirectories(file.getParent());
 		try (Writer w = Files.newBufferedWriter(file)) {
-			w.write("id,short_code,owner,owner_uuid,name,category,item_type,enchantments,first_seen,last_seen,last_location,sightings,note,lore\n");
+			w.write("id,short_code,owner,owner_uuid,name,category,item_type,enchantments,first_seen,last_seen,last_location,sightings,favorite,note,lore\n");
 			for (ItemRecord r : all()) {
 				Sighting last = r.lastSighting();
 				w.write(String.join(",",
@@ -643,6 +659,7 @@ public class ItemDatabase {
 						csv(String.join("; ", r.enchantments)),
 						csv(Format.dateTime(r.firstSeen)), csv(Format.dateTime(r.lastSeen)),
 						csv(last == null ? "" : last.describe()), String.valueOf(r.sightings.size()),
+						String.valueOf(r.pinned),
 						csv(r.note), csv(String.join(" | ", r.lore))));
 				w.write('\n');
 			}

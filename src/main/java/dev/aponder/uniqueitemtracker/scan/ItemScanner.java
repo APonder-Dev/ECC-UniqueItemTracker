@@ -1,8 +1,14 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.scan;
 
-import dev.aponder.uniqueitemtracker.ItemDatabase.ItemInfo;
-import dev.aponder.uniqueitemtracker.ItemDatabase.ItemRecord;
-import dev.aponder.uniqueitemtracker.ItemDatabase.Sighting;
+import dev.aponder.uniqueitemtracker.UniqueItemTrackerClient;
+import dev.aponder.uniqueitemtracker.compat.ClientChat;
+import dev.aponder.uniqueitemtracker.compat.ClientScreens;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemInfo;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.Sighting;
+import dev.aponder.uniqueitemtracker.data.TrackerConfig;
+import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;

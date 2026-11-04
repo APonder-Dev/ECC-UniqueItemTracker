@@ -6,14 +6,19 @@
 	"description": "Logs every uniquely-IDed tool, weapon, armour piece and item you see: who holds it, where, and when.",
 	"authors": ["Anthony"],
 	"license": "MIT",
+	"icon": "assets/uniqueitemtracker/icon.png",
 	"environment": "client",
 	"entrypoints": {
-		"client": ["dev.aponder.uniqueitemtracker.UniqueItemTrackerClient"]
+		"client": ["dev.aponder.uniqueitemtracker.UniqueItemTrackerClient"],
+		"modmenu": ["dev.aponder.uniqueitemtracker.ModMenuIntegration"]
 	},
 	"depends": {
 		"fabricloader": ">=${loader_dep}",
 		"minecraft": "${minecraft_dep}",
 		"java": ">=${java_dep}",
 		"fabric-api": "*"
+	},
+	"recommends": {
+		"modmenu": "*"
 	}
 }

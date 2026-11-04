@@ -1,4 +1,4 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.parse;
 
 import java.util.List;
 import java.util.Locale;
@@ -72,7 +72,7 @@ public final class ItemIdParser {
 		return fromCustom == null ? null : new ParsedId(fromCustom, null, null, null, "custom_data");
 	}
 
-	static ParsedId parseLore(List<String> rawLines) {
+	public static ParsedId parseLore(List<String> rawLines) {
 		if (rawLines == null || rawLines.isEmpty()) {
 			return null;
 		}
@@ -167,7 +167,7 @@ public final class ItemIdParser {
 				.toString().replace("-", "").substring(0, 10).toUpperCase(Locale.ROOT);
 	}
 
-	static String parseCustomData(String snbt) {
+	public static String parseCustomData(String snbt) {
 		if (snbt == null || snbt.isEmpty()) {
 			return null;
 		}
@@ -216,7 +216,7 @@ public final class ItemIdParser {
 		return "Item";
 	}
 
-	static String clean(String line) {
+	public static String clean(String line) {
 		return FORMATTING_CODE.matcher(line).replaceAll("").strip();
 	}
 }

@@ -1,7 +1,13 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.gui;
 
-import dev.aponder.uniqueitemtracker.ItemDatabase.ItemRecord;
-import dev.aponder.uniqueitemtracker.ItemDatabase.Sighting;
+import dev.aponder.uniqueitemtracker.TrackerActions;
+import dev.aponder.uniqueitemtracker.compat.ClientScreens;
+import dev.aponder.uniqueitemtracker.data.Format;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.Sighting;
+import dev.aponder.uniqueitemtracker.data.TrackerConfig;
+import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -13,6 +19,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 //?}
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
@@ -25,6 +32,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.IntConsumer;
 
 /** Searchable browser for every tracked ID: list on the left, details and history on the right. */
 public class TrackerScreen extends Screen {
@@ -37,8 +45,6 @@ public class TrackerScreen extends Screen {
 	private static final int PLAYER_WIDTH = 120;
 	private static final int POPUP_ROW = 12;
 	private static final int POPUP_WIDTH = 170;
-	private static final String DELETE_LABEL = "Delete";
-	private static final String DELETE_SHOWN_LABEL = "Delete shown";
 	/** Ticks a delete button stays armed waiting for the confirming click. */
 	private static final int CONFIRM_TICKS = 60;
 
@@ -52,25 +58,41 @@ public class TrackerScreen extends Screen {
 	private static final int TITLE = 0xFFFFAA00;
 
 	private enum Filter {
-		ALL("All", null), TOOLS("Tools", "Tool"), WEAPONS("Weapons", "Weapon"), ARMOUR("Armour", "Armour"),
-		MISSION_CRYSTALS("Mission Crystals", ItemIdParser.MISSION_CRYSTAL), ITEMS("Items", "Item");
+		ALL("gui.uniqueitemtracker.filter_all", null, false),
+		FAVORITES("gui.uniqueitemtracker.filter_favorites", null, true),
+		TOOLS("gui.uniqueitemtracker.filter_tools", "Tool", false),
+		WEAPONS("gui.uniqueitemtracker.filter_weapons", "Weapon", false),
+		ARMOUR("gui.uniqueitemtracker.filter_armour", "Armour", false),
+		MISSION_CRYSTALS("gui.uniqueitemtracker.filter_mission_crystals", ItemIdParser.MISSION_CRYSTAL, false),
+		ITEMS("gui.uniqueitemtracker.filter_items", "Item", false);
 
-		final String label;
+		final String labelKey;
 		final String category;
+		final boolean favoritesOnly;
 
-		Filter(String label, String category) {
-			this.label = label;
+		Filter(String labelKey, String category, boolean favoritesOnly) {
+			this.labelKey = labelKey;
 			this.category = category;
+			this.favoritesOnly = favoritesOnly;
+		}
+
+		String label() {
+			return I18n.get(labelKey);
 		}
 	}
 
 	private enum Sort {
-		LAST_SEEN("Last seen"), FIRST_SEEN("First seen"), NAME("Name"), SIGHTINGS("Sightings");
+		LAST_SEEN("gui.uniqueitemtracker.sort_last_seen"), FIRST_SEEN("gui.uniqueitemtracker.sort_first_seen"),
+		NAME("gui.uniqueitemtracker.sort_name"), SIGHTINGS("gui.uniqueitemtracker.sort_sightings");
 
-		final String label;
+		final String labelKey;
 
-		Sort(String label) {
-			this.label = label;
+		Sort(String labelKey) {
+			this.labelKey = labelKey;
+		}
+
+		String label() {
+			return I18n.get(labelKey);
 		}
 	}
 
@@ -87,6 +109,8 @@ public class TrackerScreen extends Screen {
 	private String noteBoxId;
 	private Button filterButton;
 	private Button sortButton;
+	private SimpleDropdown filterDropdown;
+	private SimpleDropdown sortDropdown;
 	private Button playerButton;
 	/** Only show items owned by or last seen with this player; null for everyone. */
 	private String playerFilter;
@@ -94,6 +118,7 @@ public class TrackerScreen extends Screen {
 	private List<Map.Entry<String, Integer>> popupPlayers = List.of();
 	private double popupScroll;
 	private Button copyButton;
+	private Button favoriteButton;
 	private Button deleteButton;
 	private Button deleteShownButton;
 	/** Which delete button is waiting for its confirming second click, and until which tick. */
@@ -112,7 +137,7 @@ public class TrackerScreen extends Screen {
 	private int statusTicks;
 
 	public TrackerScreen(ItemDatabase db, TrackerConfig config, TrackerActions actions, String initialQuery) {
-		super(Component.literal("Unique Item Tracker"));
+		super(Component.translatable("gui.uniqueitemtracker.title"));
 		this.db = db;
 		this.config = config;
 		this.actions = actions;
@@ -124,7 +149,7 @@ public class TrackerScreen extends Screen {
 		String query = search != null ? search.getValue() : initialQuery;
 		int searchWidth = width - PAD * 2 - (PLAYER_WIDTH + 4) - (FILTER_WIDTH + 4) - (BUTTON_WIDTH + 4);
 		search = new EditBox(font, PAD, 22, searchWidth, 20, Component.literal("Search"));
-		search.setHint(Component.literal("Search name, #code, owner, enchant, holder..."));
+		search.setHint(Component.translatable("gui.uniqueitemtracker.search_hint"));
 		search.setMaxLength(100);
 		search.setValue(query);
 		search.setResponder(text -> {
@@ -137,41 +162,36 @@ public class TrackerScreen extends Screen {
 				.bounds(PAD + searchWidth + 4, 22, PLAYER_WIDTH, 20).build());
 		playerPopupOpen = false;
 
-		filterButton = addRenderableWidget(Button.builder(Component.literal("Show: " + filter.label), b -> {
-			filter = Filter.values()[(filter.ordinal() + 1) % Filter.values().length];
-			b.setMessage(Component.literal("Show: " + filter.label));
-			listScroll = 0;
-			refresh();
-		}).bounds(PAD + searchWidth + 4 + PLAYER_WIDTH + 4, 22, FILTER_WIDTH, 20).build());
+		filterButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.show_label", filter.label()), b -> filterDropdown.toggle())
+				.bounds(PAD + searchWidth + 4 + PLAYER_WIDTH + 4, 22, FILTER_WIDTH, 20).build());
+		filterDropdown = new SimpleDropdown(filterButton, 150, filterLabels());
 
-		sortButton = addRenderableWidget(Button.builder(Component.literal("Sort: " + sort.label), b -> {
-			sort = Sort.values()[(sort.ordinal() + 1) % Sort.values().length];
-			b.setMessage(Component.literal("Sort: " + sort.label));
-			refresh();
-		}).bounds(PAD + searchWidth + 4 + PLAYER_WIDTH + 4 + FILTER_WIDTH + 4, 22, BUTTON_WIDTH, 20).build());
+		sortButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.sort_label", sort.label()), b -> sortDropdown.toggle())
+				.bounds(PAD + searchWidth + 4 + PLAYER_WIDTH + 4 + FILTER_WIDTH + 4, 22, BUTTON_WIDTH, 20).build());
+		sortDropdown = new SimpleDropdown(sortButton, 110, sortLabels());
 
 		int buttonY = height - BOTTOM + 6;
-		copyButton = addRenderableWidget(Button.builder(Component.literal("Copy /toolsearch"), b -> copySelectedId())
+		copyButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.copy"), b -> copySelectedId())
 				.bounds(PAD, buttonY, 100, 20).build());
-		deleteButton = addRenderableWidget(Button.builder(Component.literal(DELETE_LABEL), b -> {
-			if (confirm(b)) {
-				deleteSelected();
-			}
-		}).bounds(PAD + 104, buttonY, 70, 20).build());
-		deleteShownButton = addRenderableWidget(Button.builder(Component.literal(DELETE_SHOWN_LABEL), b -> {
+		deleteButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.delete"), b -> deleteSelected())
+				.bounds(PAD + 104, buttonY, 70, 20).build());
+		deleteShownButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.delete_shown"), b -> {
 			if (confirm(b)) {
 				deleteShown();
 			}
 		}).bounds(PAD + 178, buttonY, 100, 20).build());
 		armedButton = null;
-		addRenderableWidget(Button.builder(Component.literal("Settings"), b ->
+		addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.settings"), b ->
 						ClientScreens.set(minecraft, new SettingsScreen(this, config, actions)))
 				.bounds(width - PAD - 80 - 4 - 70, buttonY, 70, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose())
+		addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.done"), b -> onClose())
 				.bounds(width - PAD - 80, buttonY, 80, 20).build());
 
+		favoriteButton = addRenderableWidget(Button.builder(favoriteLabel(false), b -> toggleFavorite())
+				.bounds(detailRight() - 22, panelTop() + 4, 18, 18).build());
+
 		noteBox = new EditBox(font, detailLeft() + 6, panelTop() + 30, detailRight() - detailLeft() - 12, 16, Component.literal("Note"));
-		noteBox.setHint(Component.literal("Add a note or tags (searchable)..."));
+		noteBox.setHint(Component.translatable("gui.uniqueitemtracker.note_hint"));
 		noteBox.setMaxLength(200);
 		noteBox.setResponder(text -> {
 			if (noteBoxId != null) {
@@ -206,6 +226,9 @@ public class TrackerScreen extends Screen {
 		List<ItemRecord> list = new ArrayList<>(query.isEmpty() ? db.all() : db.search(query));
 		if (filter.category != null) {
 			list.removeIf(r -> !filter.category.equals(r.category));
+		}
+		if (filter.favoritesOnly) {
+			list.removeIf(r -> !r.pinned);
 		}
 		if (playerFilter != null) {
 			list.removeIf(r -> !ItemDatabase.involvesPlayer(r, playerFilter));
@@ -250,12 +273,14 @@ public class TrackerScreen extends Screen {
 		}
 		ItemRecord selected = selectedId == null ? null : db.get(selectedId);
 		copyButton.active = selected != null && selected.shortCode != null;
+		favoriteButton.active = selected != null;
+		favoriteButton.setMessage(favoriteLabel(selected != null && selected.pinned));
 		deleteButton.active = selectedId != null;
 		deleteShownButton.active = !results.isEmpty();
 		if (armedButton == null) {
-			deleteShownButton.setMessage(Component.literal(results.size() == db.size()
-					? "Delete all"
-					: DELETE_SHOWN_LABEL + " (" + results.size() + ")"));
+			deleteShownButton.setMessage(results.size() == db.size()
+					? Component.translatable("gui.uniqueitemtracker.delete_all")
+					: Component.translatable("gui.uniqueitemtracker.delete_shown_count", results.size()));
 		}
 	}
 
@@ -299,21 +324,25 @@ public class TrackerScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 
-		graphics.text(font, "Unique Item Tracker", PAD, 8, TITLE, true);
+		graphics.text(font, I18n.get("gui.uniqueitemtracker.title"), PAD, 8, TITLE, true);
 		String count = results.size() == db.size()
-				? db.size() + " IDs logged"
-				: results.size() + " of " + db.size() + " IDs";
+				? I18n.get("gui.uniqueitemtracker.count_all", db.size())
+				: I18n.get("gui.uniqueitemtracker.count_filtered", results.size(), db.size());
 		graphics.text(font, count, width - PAD - font.width(count), 8, MUTED, true);
 
 		drawPanel(graphics, listLeft(), panelTop(), listRight(), panelBottom());
 		drawPanel(graphics, detailLeft(), panelTop(), detailRight(), panelBottom());
 		drawList(graphics, mouseX, mouseY);
 		drawDetails(graphics);
-		if (playerPopupOpen) {
+		if (playerPopupOpen || filterDropdown.open || sortDropdown.open) {
 			// Above the list's item icons. No stratum system pre-1.21.11; draw order already does it.
 			//? if >=1.21.11
 			graphics.nextStratum();
-			drawPlayerPopup(graphics, mouseX, mouseY);
+			if (playerPopupOpen) {
+				drawPlayerPopup(graphics, mouseX, mouseY);
+			}
+			filterDropdown.draw(graphics, mouseX, mouseY, filter.ordinal());
+			sortDropdown.draw(graphics, mouseX, mouseY, sort.ordinal());
 		}
 
 		if (status != null && statusTicks > 0) {
@@ -334,8 +363,8 @@ public class TrackerScreen extends Screen {
 		int y1 = panelBottom() - 1;
 
 		if (results.isEmpty()) {
-			String msg = db.size() == 0 ? "Nothing logged yet" : "No IDs match";
-			String hint = db.size() == 0 ? "IDed items you see are logged automatically" : "Try a different search or filter";
+			String msg = db.size() == 0 ? I18n.get("gui.uniqueitemtracker.empty_none_logged") : I18n.get("gui.uniqueitemtracker.empty_no_match");
+			String hint = db.size() == 0 ? I18n.get("gui.uniqueitemtracker.empty_none_logged_hint") : I18n.get("gui.uniqueitemtracker.empty_no_match_hint");
 			int cx = (x0 + x1) / 2;
 			graphics.centeredText(font, msg, cx, (y0 + y1) / 2 - 10, TEXT);
 			graphics.centeredText(font, hint, cx, (y0 + y1) / 2 + 2, DIM);
@@ -367,7 +396,8 @@ public class TrackerScreen extends Screen {
 
 			String code = r.shortCode != null ? "#" + r.shortCode : "";
 			int codeWidth = font.width(code);
-			graphics.text(font, font.plainSubstrByWidth(displayName(r), textWidth - codeWidth - 6), textX, y + 3, categoryColor(r.category), true);
+			String rowName = (r.pinned ? "§6★ §r" : "") + displayName(r);
+			graphics.text(font, font.plainSubstrByWidth(rowName, textWidth - codeWidth - 6), textX, y + 3, categoryColor(r.category), true);
 			graphics.text(font, code, rowRight - 3 - codeWidth, y + 3, DIM, false);
 
 			Sighting last = r.lastSighting();
@@ -398,13 +428,13 @@ public class TrackerScreen extends Screen {
 
 		ItemRecord r = selectedId == null ? null : db.get(selectedId);
 		if (r == null) {
-			graphics.centeredText(font, "Select an item", (x0 + x1) / 2, (y0 + y1) / 2 - 4, DIM);
+			graphics.centeredText(font, I18n.get("gui.uniqueitemtracker.select_item"), (x0 + x1) / 2, (y0 + y1) / 2 - 4, DIM);
 			return;
 		}
 
 		// Header: icon + name, then category / code.
 		graphics.item(icon(r), x0, y0);
-		graphics.text(font, font.plainSubstrByWidth(displayName(r), x1 - x0 - 20), x0 + 20, y0, categoryColor(r.category), true);
+		graphics.text(font, font.plainSubstrByWidth(displayName(r), x1 - x0 - 20 - 20), x0 + 20, y0, categoryColor(r.category), true);
 		graphics.text(font, r.category + (r.shortCode != null ? "  #" + r.shortCode : ""), x0 + 20, y0 + 10, MUTED, false);
 
 		// The note box sits between the header and the body.
@@ -425,42 +455,43 @@ public class TrackerScreen extends Screen {
 		graphics.disableScissor();
 
 		if (maxScroll > 0) {
-			graphics.text(font, detailScroll < maxScroll ? "▼ scroll" : "▲", x1 - font.width("▼ scroll"), y1 - 8, DIM, false);
+			String scrollText = detailScroll < maxScroll ? I18n.get("gui.uniqueitemtracker.scroll_down") : I18n.get("gui.uniqueitemtracker.scroll_up");
+			graphics.text(font, scrollText, x1 - font.width(I18n.get("gui.uniqueitemtracker.scroll_down")), y1 - 8, DIM, false);
 		}
 	}
 
 	private List<FormattedCharSequence> detailLines(ItemRecord r, int maxWidth) {
 		List<String> raw = new ArrayList<>();
-		raw.add("§7ID: §f" + r.id);
+		raw.add(I18n.get("gui.uniqueitemtracker.detail_id", r.id));
 		if (r.detail != null) {
-			raw.add("§7Mission: §b" + r.detail);
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_mission", r.detail));
 		}
 		if (r.acquired != null) {
-			raw.add("§7Acquired: §f" + r.acquired);
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_acquired", r.acquired));
 		}
 		if (r.owner != null) {
-			raw.add("§7Owner: §f" + r.owner);
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_owner", r.owner));
 		}
 		List<String> owners = ItemDatabase.ownerChain(r);
 		if (owners.size() > 1) {
-			raw.add("§7Owners: §f" + String.join(" §8→ §f", owners));
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_owners", String.join(" §8→ §f", owners)));
 		}
 		if (r.ownerUuid != null) {
-			raw.add("§7Owner UUID: §8" + r.ownerUuid);
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_owner_uuid", r.ownerUuid));
 		}
-		raw.add("§7Type: §f" + r.itemType);
+		raw.add(I18n.get("gui.uniqueitemtracker.detail_type", r.itemType));
 		if (!r.enchantments.isEmpty()) {
-			raw.add("§7Enchants: §b" + String.join(", ", r.enchantments));
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_enchants", String.join(", ", r.enchantments)));
 		}
-		raw.add("§7First seen: §f" + Format.dateTime(r.firstSeen));
-		raw.add("§7Last seen: §f" + Format.dateTime(r.lastSeen) + " §8(" + Format.ago(r.lastSeen, System.currentTimeMillis()) + ")");
+		raw.add(I18n.get("gui.uniqueitemtracker.detail_first_seen", Format.dateTime(r.firstSeen)));
+		raw.add(I18n.get("gui.uniqueitemtracker.detail_last_seen", Format.dateTime(r.lastSeen), Format.ago(r.lastSeen, System.currentTimeMillis())));
 		if (r.server != null) {
-			raw.add("§7Server: §f" + r.server);
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_server", r.server));
 		}
 
 		if (r.changes != null && !r.changes.isEmpty()) {
 			raw.add("");
-			raw.add("§6Changes §8(" + r.changes.size() + ", newest first)");
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_changes_header", r.changes.size()));
 			for (int i = r.changes.size() - 1; i >= 0; i--) {
 				ItemDatabase.ItemChange c = r.changes.get(i);
 				String color = ItemDatabase.ItemChange.OWNER.equals(c.kind) ? "§e" : "§a";
@@ -469,7 +500,7 @@ public class TrackerScreen extends Screen {
 		}
 
 		raw.add("");
-		raw.add("§6History §8(" + r.sightings.size() + ", newest first)");
+		raw.add(I18n.get("gui.uniqueitemtracker.detail_history_header", r.sightings.size()));
 		for (int i = r.sightings.size() - 1; i >= 0; i--) {
 			Sighting s = r.sightings.get(i);
 			raw.add("§8" + Format.dateTime(s.first) + " §f" + s.describe());
@@ -477,7 +508,7 @@ public class TrackerScreen extends Screen {
 
 		if (!r.lore.isEmpty()) {
 			raw.add("");
-			raw.add("§6Lore");
+			raw.add(I18n.get("gui.uniqueitemtracker.detail_lore_header"));
 			for (String line : r.lore) {
 				raw.add("§5" + (line.isEmpty() ? " " : line));
 			}
@@ -516,14 +547,140 @@ public class TrackerScreen extends Screen {
 		};
 	}
 
+	// ---- show/sort dropdowns ----
+
+	private static List<String> filterLabels() {
+		List<String> labels = new ArrayList<>();
+		for (Filter f : Filter.values()) {
+			labels.add(f.label());
+		}
+		return labels;
+	}
+
+	private static List<String> sortLabels() {
+		List<String> labels = new ArrayList<>();
+		for (Sort s : Sort.values()) {
+			labels.add(s.label());
+		}
+		return labels;
+	}
+
+	private void setFilter(Filter f) {
+		filter = f;
+		filterButton.setMessage(Component.translatable("gui.uniqueitemtracker.show_label", filter.label()));
+		listScroll = 0;
+		refresh();
+	}
+
+	private void setSort(Sort s) {
+		sort = s;
+		sortButton.setMessage(Component.translatable("gui.uniqueitemtracker.sort_label", sort.label()));
+		refresh();
+	}
+
+	/** Closes the player popup and the show/sort dropdowns; called before opening any one of them. */
+	private void closeAllPopups() {
+		playerPopupOpen = false;
+		if (filterDropdown != null) {
+			filterDropdown.open = false;
+		}
+		if (sortDropdown != null) {
+			sortDropdown.open = false;
+		}
+	}
+
+	/** A small button-anchored popup list, used by the Show and Sort buttons. */
+	private final class SimpleDropdown {
+		private final Button button;
+		private final int width;
+		private final List<String> labels;
+		boolean open;
+
+		SimpleDropdown(Button button, int width, List<String> labels) {
+			this.button = button;
+			this.width = width;
+			this.labels = labels;
+		}
+
+		private int left() {
+			return Math.min(button.getX(), TrackerScreen.this.width - PAD - width);
+		}
+
+		private int top() {
+			return button.getY() + button.getHeight() + 2;
+		}
+
+		private int height() {
+			return Math.min(labels.size() * POPUP_ROW, panelBottom() - top()) + 4;
+		}
+
+		private boolean contains(double mx, double my) {
+			return mx >= left() && mx < left() + width && my >= top() && my < top() + height();
+		}
+
+		void toggle() {
+			boolean wasOpen = open;
+			closeAllPopups();
+			open = !wasOpen;
+		}
+
+		/** True if handled: this dropdown is open and ate the click. */
+		boolean handleClick(double mx, double my, IntConsumer onSelect) {
+			if (!open) {
+				return false;
+			}
+			if (contains(mx, my)) {
+				int row = (int) ((my - top() - 2) / POPUP_ROW);
+				if (row >= 0 && row < labels.size()) {
+					onSelect.accept(row);
+				}
+				open = false;
+				return true;
+			}
+			if (!button.isMouseOver(mx, my)) {
+				open = false;
+				return true;
+			}
+			return false;
+		}
+
+		void draw(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int selectedIndex) {
+			if (!open) {
+				return;
+			}
+			int x0 = left();
+			int y0 = top();
+			int x1 = x0 + width;
+			int y1 = y0 + height();
+			graphics.fill(x0, y0, x1, y1, 0xF0101010);
+			graphics.outline(x0, y0, x1 - x0, y1 - y0, 0xFFAAAAAA);
+			for (int i = 0; i < labels.size(); i++) {
+				int y = y0 + 2 + i * POPUP_ROW;
+				if (y + POPUP_ROW > y1) {
+					break;
+				}
+				boolean selected = i == selectedIndex;
+				boolean hovered = mouseX >= x0 && mouseX < x1 && mouseY >= y && mouseY < y + POPUP_ROW;
+				if (selected) {
+					graphics.fill(x0 + 1, y, x1 - 1, y + POPUP_ROW, ROW_SELECTED);
+				} else if (hovered) {
+					graphics.fill(x0 + 1, y, x1 - 1, y + POPUP_ROW, ROW_HOVER);
+				}
+				graphics.text(font, font.plainSubstrByWidth(labels.get(i), width - 8), x0 + 4, y + 2, TEXT, false);
+			}
+		}
+	}
+
 	// ---- player filter ----
 
 	private Component playerLabel() {
-		return Component.literal("Player: " + (playerFilter == null ? "Any" : playerFilter));
+		return Component.translatable("gui.uniqueitemtracker.player_label", playerFilter == null ? I18n.get("gui.uniqueitemtracker.player_any") : playerFilter);
 	}
 
 	private void togglePlayerPopup() {
-		playerPopupOpen = !playerPopupOpen;
+		boolean wasOpen = playerPopupOpen;
+		closeAllPopups();
+		playerPopupOpen = !wasOpen;
 		if (playerPopupOpen) {
 			popupPlayers = db.playerCounts();
 			popupScroll = 0;
@@ -586,7 +743,7 @@ public class TrackerScreen extends Screen {
 				graphics.fill(x0 + 1, y, x1 - 1, y + POPUP_ROW, ROW_HOVER);
 			}
 			if (i == 0) {
-				graphics.text(font, "Any player", x0 + 4, y + 2, TEXT, false);
+				graphics.text(font, I18n.get("gui.uniqueitemtracker.any_player"), x0 + 4, y + 2, TEXT, false);
 			} else {
 				String count = String.valueOf(popupPlayers.get(i - 1).getValue());
 				graphics.text(font, font.plainSubstrByWidth(name, POPUP_WIDTH - 16 - font.width(count)), x0 + 4, y + 2, TEXT, false);
@@ -595,14 +752,20 @@ public class TrackerScreen extends Screen {
 		}
 		graphics.disableScissor();
 		if (popupPlayers.isEmpty()) {
-			graphics.text(font, "No players logged yet", x0 + 4, y1 + 2, DIM, true);
+			graphics.text(font, I18n.get("gui.uniqueitemtracker.no_players"), x0 + 4, y1 + 2, DIM, true);
 		}
 	}
 
 	// ---- input ----
 
-	/** True if handled: the player-filter popup is open and ate this click. */
+	/** True if handled: a popup (player filter, show filter, or sort) is open and ate this click. */
 	private boolean handlePopupClick(double mouseX, double mouseY) {
+		if (filterDropdown.handleClick(mouseX, mouseY, i -> setFilter(Filter.values()[i]))) {
+			return true;
+		}
+		if (sortDropdown.handleClick(mouseX, mouseY, i -> setSort(Sort.values()[i]))) {
+			return true;
+		}
 		if (!playerPopupOpen) {
 			return false;
 		}
@@ -696,14 +859,14 @@ public class TrackerScreen extends Screen {
 		disarm();
 		armedButton = button;
 		armedUntil = ticks + CONFIRM_TICKS;
-		button.setMessage(Component.literal("§cConfirm?"));
+		button.setMessage(Component.translatable("gui.uniqueitemtracker.delete_confirm"));
 		return false;
 	}
 
 	private void disarm() {
 		armedButton = null;
 		if (deleteButton != null) {
-			deleteButton.setMessage(Component.literal(DELETE_LABEL));
+			deleteButton.setMessage(Component.translatable("gui.uniqueitemtracker.delete"));
 			updateButtons();
 		}
 	}
@@ -723,7 +886,7 @@ public class TrackerScreen extends Screen {
 			detailScroll = 0;
 		}
 		updateButtons();
-		showStatus("Deleted " + (removed == null ? "item" : removed.label()));
+		showStatus(I18n.get("gui.uniqueitemtracker.deleted_status", removed == null ? I18n.get("gui.uniqueitemtracker.item_fallback") : removed.label()));
 	}
 
 	private void deleteShown() {
@@ -732,7 +895,7 @@ public class TrackerScreen extends Screen {
 		selectedId = null;
 		listScroll = 0;
 		refresh();
-		showStatus("Deleted " + count + (count == 1 ? " item" : " items"));
+		showStatus(I18n.get(count == 1 ? "gui.uniqueitemtracker.deleted_count_singular" : "gui.uniqueitemtracker.deleted_count_plural", count));
 	}
 
 	private int indexOf(String id) {
@@ -750,8 +913,20 @@ public class TrackerScreen extends Screen {
 		if (r != null) {
 			String command = toolSearchCommand(r);
 			minecraft.keyboardHandler.setClipboard(command);
-			showStatus("Copied " + command);
+			showStatus(I18n.get("gui.uniqueitemtracker.copied_status", command));
 		}
+	}
+
+	private void toggleFavorite() {
+		ItemRecord r = selectedId == null ? null : db.get(selectedId);
+		if (r != null) {
+			db.setPinned(r.id, !r.pinned);
+			updateButtons();
+		}
+	}
+
+	private static Component favoriteLabel(boolean pinned) {
+		return Component.translatable(pinned ? "gui.uniqueitemtracker.favorite_on" : "gui.uniqueitemtracker.favorite_off");
 	}
 
 	private static String displayName(ItemRecord r) {
@@ -771,11 +946,12 @@ public class TrackerScreen extends Screen {
 
 	/** True if handled: a list-navigation or popup-closing key. */
 	private boolean handleKeyPressed(int key) {
-		if (playerPopupOpen && key == InputConstants.KEY_ESCAPE) {
-			playerPopupOpen = false;
+		boolean popupOpen = playerPopupOpen || filterDropdown.open || sortDropdown.open;
+		if (popupOpen && key == InputConstants.KEY_ESCAPE) {
+			closeAllPopups();
 			return true;
 		}
-		if (!playerPopupOpen && !results.isEmpty()) {
+		if (!popupOpen && !results.isEmpty()) {
 			if (key == InputConstants.KEY_UP) {
 				moveSelection(-1);
 				return true;

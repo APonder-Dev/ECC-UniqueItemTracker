@@ -1,7 +1,8 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.data;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.aponder.uniqueitemtracker.UniqueItemTrackerClient;
 
 import java.io.IOException;
 import java.io.Reader;

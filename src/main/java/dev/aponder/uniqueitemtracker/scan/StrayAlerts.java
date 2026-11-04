@@ -1,7 +1,7 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.scan;
 
-import dev.aponder.uniqueitemtracker.ItemDatabase.ItemRecord;
-import dev.aponder.uniqueitemtracker.ItemDatabase.Sighting;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
+import dev.aponder.uniqueitemtracker.data.ItemDatabase.Sighting;
 
 /** Decides when an item that used to be in your inventory has turned up somewhere it shouldn't be. */
 public final class StrayAlerts {

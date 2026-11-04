@@ -1,4 +1,4 @@
-package dev.aponder.uniqueitemtracker;
+package dev.aponder.uniqueitemtracker.parse;
 
 import java.util.ArrayList;
 import java.util.Iterator;
