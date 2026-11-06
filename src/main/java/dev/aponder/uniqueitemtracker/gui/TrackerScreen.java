@@ -8,9 +8,11 @@ import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase.Sighting;
 import dev.aponder.uniqueitemtracker.data.TrackerConfig;
 import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
+import dev.aponder.uniqueitemtracker.scan.AlertRules;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import com.mojang.blaze3d.platform.InputConstants;
 //? if >=1.21.11 {
@@ -100,6 +102,7 @@ public class TrackerScreen extends Screen {
 	private final TrackerConfig config;
 	private final TrackerActions actions;
 	private final String initialQuery;
+	private String pendingSelectId;
 	private final Map<String, ItemStack> icons = new HashMap<>();
 
 	private EditBox search;
@@ -119,6 +122,7 @@ public class TrackerScreen extends Screen {
 	private double popupScroll;
 	private Button copyButton;
 	private Button favoriteButton;
+	private Button watchButton;
 	private Button deleteButton;
 	private Button deleteShownButton;
 	/** Which delete button is waiting for its confirming second click, and until which tick. */
@@ -137,11 +141,17 @@ public class TrackerScreen extends Screen {
 	private int statusTicks;
 
 	public TrackerScreen(ItemDatabase db, TrackerConfig config, TrackerActions actions, String initialQuery) {
+		this(db, config, actions, initialQuery, null);
+	}
+
+	/** @param selectId item to select (and scroll to) when the screen first opens, e.g. from the look-up key */
+	public TrackerScreen(ItemDatabase db, TrackerConfig config, TrackerActions actions, String initialQuery, String selectId) {
 		super(Component.translatable("gui.uniqueitemtracker.title"));
 		this.db = db;
 		this.config = config;
 		this.actions = actions;
 		this.initialQuery = initialQuery == null ? "" : initialQuery;
+		this.pendingSelectId = selectId;
 	}
 
 	@Override
@@ -188,7 +198,11 @@ public class TrackerScreen extends Screen {
 				.bounds(width - PAD - 80, buttonY, 80, 20).build());
 
 		favoriteButton = addRenderableWidget(Button.builder(favoriteLabel(false), b -> toggleFavorite())
-				.bounds(detailRight() - 22, panelTop() + 4, 18, 18).build());
+				.bounds(detailRight() - 22, panelTop() + 4, 18, 18)
+				.tooltip(Tooltip.create(Component.translatable("gui.uniqueitemtracker.favorite_tooltip"))).build());
+		watchButton = addRenderableWidget(Button.builder(watchLabel(false), b -> toggleWatch())
+				.bounds(detailRight() - 42, panelTop() + 4, 18, 18)
+				.tooltip(Tooltip.create(Component.translatable("gui.uniqueitemtracker.watch_tooltip"))).build());
 
 		noteBox = new EditBox(font, detailLeft() + 6, panelTop() + 30, detailRight() - detailLeft() - 12, 16, Component.literal("Note"));
 		noteBox.setHint(Component.translatable("gui.uniqueitemtracker.note_hint"));
@@ -203,6 +217,13 @@ public class TrackerScreen extends Screen {
 
 		setInitialFocus(search);
 		refresh();
+		if (pendingSelectId != null) {
+			int index = indexOf(pendingSelectId);
+			if (index >= 0) {
+				selectIndex(index);
+			}
+			pendingSelectId = null;
+		}
 	}
 
 	@Override
@@ -275,6 +296,8 @@ public class TrackerScreen extends Screen {
 		copyButton.active = selected != null && selected.shortCode != null;
 		favoriteButton.active = selected != null;
 		favoriteButton.setMessage(favoriteLabel(selected != null && selected.pinned));
+		watchButton.active = selected != null;
+		watchButton.setMessage(watchLabel(selected != null && AlertRules.isWatching(config.watchlist, AlertRules.itemEntry(selected))));
 		deleteButton.active = selectedId != null;
 		deleteShownButton.active = !results.isEmpty();
 		if (armedButton == null) {
@@ -434,7 +457,8 @@ public class TrackerScreen extends Screen {
 
 		// Header: icon + name, then category / code.
 		graphics.item(icon(r), x0, y0);
-		graphics.text(font, font.plainSubstrByWidth(displayName(r), x1 - x0 - 20 - 20), x0 + 20, y0, categoryColor(r.category), true);
+		// Leave room for the watch and favorite buttons in the top-right corner.
+		graphics.text(font, font.plainSubstrByWidth(displayName(r), x1 - x0 - 20 - 42), x0 + 20, y0, categoryColor(r.category), true);
 		graphics.text(font, r.category + (r.shortCode != null ? "  #" + r.shortCode : ""), x0 + 20, y0 + 10, MUTED, false);
 
 		// The note box sits between the header and the body.
@@ -921,8 +945,23 @@ public class TrackerScreen extends Screen {
 		ItemRecord r = selectedId == null ? null : db.get(selectedId);
 		if (r != null) {
 			db.setPinned(r.id, !r.pinned);
-			updateButtons();
+			// With the Favorites filter on, an unpinned item should drop out now, not at the next periodic refresh.
+			refresh();
 		}
+	}
+
+	private void toggleWatch() {
+		ItemRecord r = selectedId == null ? null : db.get(selectedId);
+		if (r != null) {
+			boolean watching = AlertRules.toggle(config.watchlist, AlertRules.itemEntry(r));
+			config.save();
+			updateButtons();
+			showStatus(I18n.get(watching ? "gui.uniqueitemtracker.watch_started" : "gui.uniqueitemtracker.watch_stopped", r.label()));
+		}
+	}
+
+	private static Component watchLabel(boolean watching) {
+		return Component.translatable(watching ? "gui.uniqueitemtracker.watch_on" : "gui.uniqueitemtracker.watch_off");
 	}
 
 	private static Component favoriteLabel(boolean pinned) {
@@ -934,7 +973,7 @@ public class TrackerScreen extends Screen {
 		return r.detail != null ? name + " - " + r.detail : name;
 	}
 
-	static String toolSearchCommand(ItemRecord r) {
+	public static String toolSearchCommand(ItemRecord r) {
 		// Items without a short code fall back to the UUID (or "#CODE" keys, which already carry the #).
 		return "/toolsearch " + (r.shortCode != null ? "#" + r.shortCode : r.id);
 	}

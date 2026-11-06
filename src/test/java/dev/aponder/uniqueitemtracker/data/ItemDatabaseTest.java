@@ -285,6 +285,30 @@ class ItemDatabaseTest {
 		assertFalse(new TrackerConfig().trackNearby);
 	}
 
+	@Test
+	void malformedShareRecordsAreCleanedUpNotCrashing() {
+		ItemDatabase db = ItemDatabase.load(null);
+		ItemRecord noId = new ItemRecord();
+		ItemRecord broken = new ItemRecord();
+		broken.id = "#BROKEN1";
+		broken.itemType = "minecraft:diamond_sword";
+		broken.lore = null;
+		broken.enchantments = null;
+		broken.changes = null;
+		broken.sightings = new java.util.ArrayList<>(java.util.Arrays.asList(
+				null, new Sighting(null, "On ground", null, null, null, null, null)));
+
+		assertEquals(1, db.merge(java.util.Arrays.asList(null, noId, broken), "Steve").added());
+		ItemRecord r = db.get("#BROKEN1");
+		assertTrue(r.lore.isEmpty() && r.enchantments.isEmpty() && r.changes.isEmpty() && r.sightings.isEmpty());
+		assertEquals("Weapon", r.category);
+		// Searching walks every list; it must not trip over what was null.
+		assertEquals(1, db.search("broken").size());
+		ParsedId parsed = new ParsedId("#BROKEN1", "BROKEN1", null, null, "lore");
+		db.observe(parsed, new ItemInfo("Sword", "minecraft:diamond_sword", List.of(), List.of()), inv("Wazupbutrcup"), "s", 5_000);
+		assertEquals(1, r.sightings.size());
+	}
+
 	private static List<String> crystalLore(String mission, String date, String time) {
 		return List.of(
 				"Official Mission Completion Certificate!",

@@ -9,7 +9,7 @@ Everything below is confirmed by actually compiling and testing that version (`.
 (see git history) turned out wrong once checked against the real decompiled classes:
 - The input-event rewrite (`KeyEvent`/`MouseButtonEvent`/`keyPressed(KeyEvent)`) does **not** line
   up with the 1.21.x/26.x version-number switch at all - it's already present at 1.21.11, but not
-  at 1.21.1. The exact version it landed at, between 1.21.1 and 1.21.11, is still unverified.
+  at 1.21.1. The versions in between are messier still; see "Widening 1.21.x coverage" below.
 - The GUI rewrite (`GuiGraphics` -> `GuiGraphicsExtractor`) **does** land exactly at 26.1, as
   researched - this part held up.
 
@@ -76,6 +76,22 @@ mentioned the headline rename):
 All four are handled as text `replacements` in `stonecutter.gradle.kts` except the `KeyMapping`
 category change, which needed an actual `//? if >=1.21.11` branch in `UniqueItemTrackerClient.java`
 since the constructor call itself differs, not just a renamed identifier.
+
+## Chat click/hover events, toasts and in-screen key presses
+
+All confirmed with `javap` against each wired version's mapped jar, then by compiling:
+- **Click/hover events** (`compat/ChatEvents`): 1.21.1 builds them with `new ClickEvent(Action, String)` /
+  `new HoverEvent(Action, value)`; by 1.21.11 they're one record per action
+  (`ClickEvent.RunCommand`, `ClickEvent.SuggestCommand`, `HoverEvent.ShowText`).
+- **Toasts** (`compat/ClientToasts`): `Minecraft.getToasts()` (a `ToastComponent`) on 1.21.1;
+  `Minecraft.getToastManager()` on 1.21.11 and 26.1; `Minecraft.gui.toastManager()` on 26.3, where
+  `SystemToast.multiline(...)` no longer exists and the toast is built with its constructor. The
+  `>=26.2` guard assumes this moved together with screens (see above); 26.2 itself isn't wired up,
+  so that's unverified.
+- **Key presses inside screens**: Fabric's `ScreenKeyboardEvents.AfterKeyPress` takes
+  `(Screen, int key, int scancode, int modifiers)` on 1.21.1 and `(Screen, KeyEvent)` from 1.21.11,
+  matching `KeyMapping.matches(int, int)` vs `matches(KeyEvent)`. Same boundary as the input-event
+  rewrite above, so it shares its `//? if >=1.21.11`.
 
 ## Widening 1.21.x coverage (1.21.2-1.21.10): not a simple range-widen
 

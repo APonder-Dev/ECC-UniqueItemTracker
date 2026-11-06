@@ -7,6 +7,7 @@ import com.terraformersmc.modmenu.api.ModMenuApi;
 public class ModMenuIntegration implements ModMenuApi {
 	@Override
 	public ConfigScreenFactory<?> getModConfigScreenFactory() {
-		return UniqueItemTrackerClient.instance()::settingsScreen;
+		// Lazy: ModMenu may call this before our client entrypoint has run, while instance() is still null.
+		return parent -> UniqueItemTrackerClient.instance().settingsScreen(parent);
 	}
 }

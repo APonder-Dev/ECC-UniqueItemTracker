@@ -9,6 +9,8 @@ import java.io.Reader;
 import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Persistent settings, stored in config/uniqueitemtracker/config.json. */
 public class TrackerConfig {
@@ -29,6 +31,20 @@ public class TrackerConfig {
 	public boolean trackNearby = false;
 	/** Chat alert + sound when an item that was in your inventory turns up on someone else, a mob, the ground or a frame. */
 	public boolean strayAlerts = true;
+	/** Alert when an item's owner line changes (it was traded, sold or given away). */
+	public boolean ownerAlerts = true;
+	/** How alerts are shown. */
+	public AlertStyle alertStyle = AlertStyle.TOAST;
+	/** Item codes/IDs and player names to alert on whenever they're seen somewhere new. */
+	public List<String> watchlist = new ArrayList<>();
+
+	public enum AlertStyle {
+		TOAST, CHAT, BOTH;
+
+		public AlertStyle next() {
+			return values()[(ordinal() + 1) % values().length];
+		}
+	}
 
 	public static TrackerConfig load(Path path) {
 		TrackerConfig config = null;
@@ -42,6 +58,11 @@ public class TrackerConfig {
 		if (config == null) {
 			config = new TrackerConfig();
 		}
+		if (config.alertStyle == null) {
+			config.alertStyle = AlertStyle.TOAST;
+		}
+		config.watchlist = config.watchlist == null ? new ArrayList<>()
+				: new ArrayList<>(config.watchlist.stream().filter(e -> e != null && !e.isBlank()).toList());
 		config.path = path;
 		config.save();
 		return config;

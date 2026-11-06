@@ -28,11 +28,23 @@ just drop it in your mods folder and play.
 
   <img src="docs/images/tracker-detail.png" alt="The detail panel: history, lore, and every change an item has gone through" width="420">
 
-- **Chat alerts** when a new item shows up, and — if something that was in *your* inventory turns
-  up on someone else, on the ground, or in an item frame — a heads-up that it might be lost or
-  stolen.
-- **Tooltips** on tracked items show how long you've had your eye on them and how many times
-  they've been seen.
+- **Alerts** (as a popup toast, a chat message, or both; your pick in Settings) when:
+  - a new item shows up,
+  - something that was in *your* inventory turns up on someone else, on the ground, or in an item
+    frame (it might be lost or stolen),
+  - an item **changes hands** (its owner line changes),
+  - anything on your **watchlist** is seen somewhere new.
+- **Watchlist**: watch an item code, or a player name, and get alerted whenever it turns up. Watch
+  an item from the ◎ button next to the favorite star in the tracker, or from chat with `/uit watch #CODE` or
+  `/uit watch PlayerName`. It works for items you haven't seen yet too, which is handy when
+  you're hunting for something stolen.
+- **Look up any item instantly**: hover a tracked item in any inventory or chest and press `U` to
+  jump straight to it in the tracker.
+- **Tooltips** on tracked items show when you first saw them, how many times they've been seen,
+  and your favorite star, watch status and note.
+- **Clickable chat**: click any item in `/uit list` or `/uit search` to see its details, and click
+  `[/toolsearch]` in those details to drop the server's lookup command straight into chat.
+- **Daily backups** of your tracked items (the last 7 days) in `config/uniqueitemtracker/backups/`.
 - **Share your list with a friend**: export a file, send it over, they drop it in a folder and
   import it — your two lists merge together.
 - **CSV export** if you want to open everything in a spreadsheet.
@@ -71,6 +83,8 @@ playing singleplayer or on a server, and nobody else needs it installed for you 
 | `/uit search <text>` | Search from chat without opening the GUI |
 | `/uit held` | Info on whatever's in your hand right now |
 | `/uit note <id> <text>` | Add a note to an item (leave off the text to clear it) |
+| `/uit watch [code or player]` | Start or stop watching an item or player; on its own, lists your watchlist |
+| `U` over an item | Look up the hovered item in the tracker |
 | `/uit settings` | Open the settings screen |
 | `/uit share` / `/uit import` | Share your list with a friend, or import theirs |
 | `/uit export` | Save everything to a CSV file |
@@ -91,8 +105,9 @@ All of the mod's files — your tracked items, settings, exports, and share file
 | 1.21.11 | Supported |
 | 1.21.1 | Supported |
 
-Other 1.21.x patch versions (1.21.2–1.21.10) and 26.2 aren't wired up yet but are easy to add —
-see the [Developing](#developing-this-mod) section below if you'd like to help.
+Other 1.21.x patch versions (1.21.2–1.21.10) and 26.2 aren't supported yet. Those 1.21.x
+patches changed several APIs along the way, so they need real porting work rather than a version
+bump; [COMPATIBILITY.md](COMPATIBILITY.md) has the details if you'd like to help.
 
 ## Developing this mod
 
@@ -120,10 +135,10 @@ the shared `src/` tree — run `./gradlew projects` to list them.
 | --- | --- |
 | `dev.aponder.uniqueitemtracker` | Fabric entrypoint (`UniqueItemTrackerClient`), the `TrackerActions` interface, the optional `ModMenuIntegration` |
 | `.command` | The `/uit` (and `/uniqueitems`) Brigadier command tree |
-| `.data` | `ItemDatabase`, `TrackerConfig`, `Format` - persistence and the on-disk models |
+| `.data` | `ItemDatabase`, `TrackerConfig`, `Format`, `Backups` - persistence, the on-disk models and daily backups |
 | `.parse` | `ItemIdParser`, `LoreDiff` - turning raw lore/NBT into a `ParsedId` |
-| `.scan` | `ItemScanner`, `StrayAlerts` - the per-tick inventory/container/entity scan |
+| `.scan` | `ItemScanner`, `StrayAlerts`, `AlertRules` - the per-tick inventory/container/entity scan and its alert rules |
 | `.gui` | `TrackerScreen`, `SettingsScreen` |
-| `.compat` | `ClientScreens`, `ClientChat` - the two places the Minecraft API itself differs across versions |
+| `.compat` | `ClientScreens`, `ClientChat`, `ChatEvents`, `ClientToasts` - small shims where the Minecraft API differs across versions |
 
 Tests mirror this layout under `src/test/java/.../<package>/`.

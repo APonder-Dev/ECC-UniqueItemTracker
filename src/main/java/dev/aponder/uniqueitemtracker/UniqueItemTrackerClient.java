@@ -3,6 +3,7 @@ package dev.aponder.uniqueitemtracker;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.aponder.uniqueitemtracker.command.TrackerCommands;
 import dev.aponder.uniqueitemtracker.compat.ClientScreens;
+import dev.aponder.uniqueitemtracker.data.Backups;
 import dev.aponder.uniqueitemtracker.data.Format;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
@@ -10,6 +11,7 @@ import dev.aponder.uniqueitemtracker.data.TrackerConfig;
 import dev.aponder.uniqueitemtracker.gui.SettingsScreen;
 import dev.aponder.uniqueitemtracker.gui.TrackerScreen;
 import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
+import dev.aponder.uniqueitemtracker.scan.AlertRules;
 import dev.aponder.uniqueitemtracker.scan.ItemScanner;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -18,6 +20,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.loader.api.FabricLoader;
 //? if >=26.1 {
@@ -26,6 +29,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 /*import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;*/
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.resources.language.I18n;
@@ -38,6 +42,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -59,6 +64,10 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 	private KeyMapping openKey;
 	/** Set by /uit gui and /uit settings; opened next tick, after the chat screen has closed. */
 	private Supplier<Screen> pendingScreen;
+	/** The tracked item whose tooltip was last drawn, and when; used by the look-up key. */
+	private String hoveredId;
+	private long hoveredAt;
+	private static final long HOVER_WINDOW_MS = 250;
 
 	@Override
 	public void onInitializeClient() {
@@ -66,6 +75,7 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 		dataDir = FabricLoader.getInstance().getConfigDir().resolve(MOD_ID);
 		migrateOldDataDir(FabricLoader.getInstance().getConfigDir().resolve("toolidtracker"));
 		config = TrackerConfig.load(dataDir.resolve("config.json"));
+		backUpToday();
 		db = ItemDatabase.load(dataDir.resolve("items.json"));
 		scanner = new ItemScanner(db, config);
 		LOGGER.info("Loaded {} tracked item IDs", db.size());
@@ -93,7 +103,11 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 				pendingScreen = null;
 			}
 		});
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> db.save());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			db.save();
+			// Covers clients left running for days, not just the first launch of each day.
+			backUpToday();
+		});
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> db.save());
 
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
@@ -106,11 +120,33 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 			if (screen instanceof AbstractContainerScreen<?>) {
 				scanner.onContainerOpened(screen);
 			}
+			if (!(screen instanceof TrackerScreen)) {
+				// The open-tracker key, pressed over a tracked item in any screen, looks that item up.
+				//? if >=1.21.11 {
+				ScreenKeyboardEvents.afterKeyPress(screen).register((s, event) -> {
+					if (openKey.matches(event)) {
+						lookUpHovered(client, s);
+					}
+				});
+				//?} else {
+				/*ScreenKeyboardEvents.afterKeyPress(screen).register((s, key, scancode, modifiers) -> {
+					if (openKey.matches(key, scancode)) {
+						lookUpHovered(client, s);
+					}
+				});*/
+				//?}
+			}
 		});
 
 		ItemTooltipCallback.EVENT.register((stack, context, flag, lines) -> {
-			if (config.tooltipEnabled) {
-				addTooltip(stack, lines);
+			ItemIdParser.ParsedId parsed = ItemScanner.parse(stack);
+			if (parsed != null) {
+				// Tooltips render every frame for the item under the mouse: that's "the hovered item".
+				hoveredId = parsed.id();
+				hoveredAt = System.currentTimeMillis();
+				if (config.tooltipEnabled) {
+					addTooltip(parsed, lines);
+				}
 			}
 		});
 
@@ -220,17 +256,57 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 		}
 	}
 
-	private void addTooltip(ItemStack stack, List<Component> lines) {
-		ItemIdParser.ParsedId parsed = ItemScanner.parse(stack);
-		if (parsed == null) {
-			return;
-		}
+	private void addTooltip(ItemIdParser.ParsedId parsed, List<Component> lines) {
 		ItemRecord record = db.get(parsed.id());
 		if (record == null) {
 			lines.add(Component.translatable("tooltip.uniqueitemtracker.not_logged"));
 			return;
 		}
 		int holders = (int) record.sightings.stream().map(s -> s.holder).filter(h -> h != null).distinct().count();
-		lines.add(Component.translatable("tooltip.uniqueitemtracker.stats", Format.dateTime(record.firstSeen), record.sightings.size(), holders));
+		int sightings = record.sightings.size();
+		lines.add(Component.translatable("tooltip.uniqueitemtracker.stats", Format.dateTime(record.firstSeen),
+				I18n.get(sightings == 1 ? "tooltip.uniqueitemtracker.sightings_one" : "tooltip.uniqueitemtracker.sightings_many", sightings),
+				I18n.get(holders == 1 ? "tooltip.uniqueitemtracker.holders_one" : "tooltip.uniqueitemtracker.holders_many", holders)));
+		if (record.pinned) {
+			lines.add(Component.translatable("tooltip.uniqueitemtracker.favorite"));
+		}
+		if (AlertRules.isWatching(config.watchlist, AlertRules.itemEntry(record))) {
+			lines.add(Component.translatable("tooltip.uniqueitemtracker.watched"));
+		}
+		if (record.note != null) {
+			lines.add(Component.translatable("tooltip.uniqueitemtracker.note", record.note));
+		}
+		if (!openKey.isUnbound()) {
+			lines.add(Component.translatable("tooltip.uniqueitemtracker.lookup_hint", openKey.getTranslatedKeyMessage().getString()));
+		}
+	}
+
+	/** Opens the tracker on the item whose tooltip was just showing, if any. */
+	private void lookUpHovered(Minecraft client, Screen screen) {
+		if (screen.getFocused() instanceof EditBox || hoveredId == null
+				|| System.currentTimeMillis() - hoveredAt > HOVER_WINDOW_MS) {
+			// Typing in a text box, or the mouse isn't over a tracked item right now.
+			return;
+		}
+		String id = hoveredId;
+		hoveredId = null;
+		ItemRecord r = db.get(id);
+		String query = r != null && r.shortCode != null ? "#" + r.shortCode : id;
+		if (screen instanceof AbstractContainerScreen<?> && client.player != null) {
+			// Close the container properly (tells the server) rather than just covering it with another screen.
+			client.player.closeContainer();
+		}
+		ClientScreens.set(client, new TrackerScreen(db, config, this, query, id));
+	}
+
+	private void backUpToday() {
+		try {
+			Path made = Backups.daily(dataDir.resolve("items.json"), dataDir.resolve("backups"), LocalDate.now());
+			if (made != null) {
+				LOGGER.info("Backed up tracked items to {}", made);
+			}
+		} catch (IOException e) {
+			LOGGER.warn("Daily backup failed", e);
+		}
 	}
 }

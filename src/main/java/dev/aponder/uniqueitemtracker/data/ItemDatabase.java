@@ -159,6 +159,9 @@ public class ItemDatabase {
 				if (list != null) {
 					int dropped = 0;
 					for (ItemRecord record : list) {
+						if (!normalize(record)) {
+							continue;
+						}
 						// Before 1.0.0 was fixed, items were keyed by the owner's UUID, so every item one
 						// player owned was merged into a single record. Those can't be untangled; they get
 						// re-logged under their #code the next time they're seen.
@@ -186,6 +189,34 @@ public class ItemDatabase {
 			}
 		}
 		return db;
+	}
+
+	/**
+	 * Fills in null lists and drops unusable sightings/changes from a record read off disk or out of
+	 * someone's share file. Returns false if the record has no ID and should be skipped.
+	 */
+	static boolean normalize(ItemRecord r) {
+		if (r == null || r.id == null || r.id.isBlank()) {
+			return false;
+		}
+		r.lore = cleaned(r.lore, java.util.Objects::nonNull);
+		r.enchantments = cleaned(r.enchantments, java.util.Objects::nonNull);
+		r.sightings = cleaned(r.sightings, s -> s != null && s.key != null && s.where != null);
+		r.changes = cleaned(r.changes, java.util.Objects::nonNull);
+		return true;
+	}
+
+	/** A fresh mutable copy (the input may be null or immutable) keeping only what passes {@code keep}. */
+	private static <T> List<T> cleaned(List<T> list, java.util.function.Predicate<T> keep) {
+		List<T> out = new ArrayList<>();
+		if (list != null) {
+			for (T t : list) {
+				if (keep.test(t)) {
+					out.add(t);
+				}
+			}
+		}
+		return out;
 	}
 
 	/** Older versions keyed code-less items (e.g. Mission Crystals) by the owner UUID in their lore. */
@@ -563,16 +594,13 @@ public class ItemDatabase {
 		int added = 0;
 		int updated = 0;
 		for (ItemRecord theirs : incoming) {
-			if (theirs == null || theirs.id == null) {
+			if (!normalize(theirs)) {
 				continue;
 			}
 			theirs.note = null;
 			theirs.pinned = false;
-			if (theirs.sightings == null) {
-				theirs.sightings = new ArrayList<>();
-			}
-			if (theirs.changes == null) {
-				theirs.changes = new ArrayList<>();
+			if (theirs.itemType != null) {
+				theirs.category = ItemIdParser.category(theirs.itemType, theirs.name, theirs.lore);
 			}
 			for (Sighting s : theirs.sightings) {
 				if (s.via == null) {

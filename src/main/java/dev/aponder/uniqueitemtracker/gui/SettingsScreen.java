@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 
 /** Toggles for every tracking option, plus export / share / import. */
 public class SettingsScreen extends Screen {
-	private static final int BUTTON_WIDTH = 220;
+	private static final int BUTTON_WIDTH = 304;
 	private static final int ROW = 24;
 
 	private final Screen parent;
@@ -36,25 +36,35 @@ public class SettingsScreen extends Screen {
 	@Override
 	protected void init() {
 		int x = (width - BUTTON_WIDTH) / 2;
+		int half = (BUTTON_WIDTH - 4) / 2;
+		int right = x + half + 4;
 		int y = 40;
 
-		toggle(x, y, "settings.uniqueitemtracker.tooltip_name", "settings.uniqueitemtracker.tooltip_desc",
+		toggle(x, y, half, "settings.uniqueitemtracker.tooltip_name", "settings.uniqueitemtracker.tooltip_desc",
 				() -> config.tooltipEnabled, v -> config.tooltipEnabled = v);
-		y += ROW;
-		toggle(x, y, "settings.uniqueitemtracker.announce_name", "settings.uniqueitemtracker.announce_desc",
+		toggle(right, y, half, "settings.uniqueitemtracker.announce_name", "settings.uniqueitemtracker.announce_desc",
 				() -> config.announceNew, v -> config.announceNew = v);
 		y += ROW;
-		toggle(x, y, "settings.uniqueitemtracker.lostalerts_name", "settings.uniqueitemtracker.lostalerts_desc",
+		toggle(x, y, half, "settings.uniqueitemtracker.lostalerts_name", "settings.uniqueitemtracker.lostalerts_desc",
 				() -> config.strayAlerts, v -> config.strayAlerts = v);
+		toggle(right, y, half, "settings.uniqueitemtracker.owneralerts_name", "settings.uniqueitemtracker.owneralerts_desc",
+				() -> config.ownerAlerts, v -> config.ownerAlerts = v);
 		y += ROW;
-		toggle(x, y, "settings.uniqueitemtracker.containers_name", "settings.uniqueitemtracker.containers_desc",
+		toggle(x, y, half, "settings.uniqueitemtracker.containers_name", "settings.uniqueitemtracker.containers_desc",
 				() -> config.scanContainers, v -> config.scanContainers = v);
-		y += ROW;
-		toggle(x, y, "settings.uniqueitemtracker.nearby_name", "settings.uniqueitemtracker.nearby_desc",
+		toggle(right, y, half, "settings.uniqueitemtracker.nearby_name", "settings.uniqueitemtracker.nearby_desc",
 				() -> config.trackNearby, v -> config.trackNearby = v);
+		y += ROW;
+		addRenderableWidget(Button.builder(alertStyleLabel(), b -> {
+					config.alertStyle = config.alertStyle.next();
+					config.save();
+					b.setMessage(alertStyleLabel());
+				})
+				.bounds(x, y, BUTTON_WIDTH, 20)
+				.tooltip(Tooltip.create(Component.translatable("settings.uniqueitemtracker.alert_style_desc")))
+				.build());
 		y += ROW + 12;
 
-		int half = (BUTTON_WIDTH - 4) / 2;
 		addRenderableWidget(Button.builder(Component.translatable("settings.uniqueitemtracker.export_csv"),
 						b -> run(() -> I18n.get("settings.uniqueitemtracker.export_csv_done", actions.exportCsv().getFileName())))
 				.bounds(x, y, half, 20)
@@ -83,13 +93,18 @@ public class SettingsScreen extends Screen {
 				.bounds((width - 100) / 2, height - 28, 100, 20).build());
 	}
 
-	private void toggle(int x, int y, String labelKey, String tooltipKey, BooleanSupplier get, Consumer<Boolean> set) {
+	private void toggle(int x, int y, int w, String labelKey, String tooltipKey, BooleanSupplier get, Consumer<Boolean> set) {
 		Button button = Button.builder(toggleLabel(labelKey, get.getAsBoolean()), b -> {
 			set.accept(!get.getAsBoolean());
 			config.save();
 			b.setMessage(toggleLabel(labelKey, get.getAsBoolean()));
-		}).bounds(x, y, BUTTON_WIDTH, 20).tooltip(Tooltip.create(Component.translatable(tooltipKey))).build();
+		}).bounds(x, y, w, 20).tooltip(Tooltip.create(Component.translatable(tooltipKey))).build();
 		addRenderableWidget(button);
+	}
+
+	private Component alertStyleLabel() {
+		return Component.literal(I18n.get("settings.uniqueitemtracker.alert_style_name") + ": "
+				+ I18n.get("settings.uniqueitemtracker.alert_style_" + config.alertStyle.name().toLowerCase(java.util.Locale.ROOT)));
 	}
 
 	private static Component toggleLabel(String labelKey, boolean on) {
@@ -119,7 +134,7 @@ public class SettingsScreen extends Screen {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		graphics.centeredText(font, title, width / 2, 14, 0xFFFFAA00);
 		graphics.centeredText(font, I18n.get("settings.uniqueitemtracker.section_tracking"), width / 2, 28, 0xFFAAAAAA);
-		graphics.centeredText(font, I18n.get("settings.uniqueitemtracker.section_data"), width / 2, 40 + ROW * 5 + 1, 0xFFAAAAAA);
+		graphics.centeredText(font, I18n.get("settings.uniqueitemtracker.section_data"), width / 2, 40 + ROW * 4 + 1, 0xFFAAAAAA);
 		if (status != null) {
 			graphics.centeredText(font, font.plainSubstrByWidth(status, width - 16), width / 2, height - 44, statusColor);
 		}

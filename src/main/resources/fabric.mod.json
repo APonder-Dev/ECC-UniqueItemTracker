@@ -4,7 +4,12 @@
 	"version": "${version}",
 	"name": "Unique Item Tracker",
 	"description": "Logs every uniquely-IDed tool, weapon, armour piece and item you see: who holds it, where, and when.",
-	"authors": ["Anthony"],
+	"authors": ["Anthony Ponder"],
+	"contact": {
+		"homepage": "https://github.com/APonder-Dev/ECC-UniqueItemTracker",
+		"sources": "https://github.com/APonder-Dev/ECC-UniqueItemTracker",
+		"issues": "https://github.com/APonder-Dev/ECC-UniqueItemTracker/issues"
+	},
 	"license": "MIT",
 	"icon": "assets/uniqueitemtracker/icon.png",
 	"environment": "client",

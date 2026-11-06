@@ -7,6 +7,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import dev.aponder.uniqueitemtracker.UniqueItemTrackerClient;
+import dev.aponder.uniqueitemtracker.compat.ChatEvents;
 import dev.aponder.uniqueitemtracker.data.Format;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
@@ -14,6 +15,7 @@ import dev.aponder.uniqueitemtracker.data.ItemDatabase.Sighting;
 import dev.aponder.uniqueitemtracker.data.TrackerConfig;
 import dev.aponder.uniqueitemtracker.gui.TrackerScreen;
 import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
+import dev.aponder.uniqueitemtracker.scan.AlertRules;
 import dev.aponder.uniqueitemtracker.scan.ItemScanner;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
@@ -79,6 +81,10 @@ public final class TrackerCommands {
 					client.openPendingScreen(() -> client.settingsScreen(null));
 					return 1;
 				}))
+				.then(literal("watch")
+						.executes(ctx -> watch(ctx, null))
+						.then(argument("target", StringArgumentType.greedyString())
+								.executes(ctx -> watch(ctx, StringArgumentType.getString(ctx, "target")))))
 				.then(literal("note")
 						.then(argument("idAndNote", StringArgumentType.greedyString()).executes(this::note)))
 				.then(literal("tooltip").executes(ctx -> toggle(ctx, I18n.get("feature.uniqueitemtracker.tooltip"), () -> config.tooltipEnabled = !config.tooltipEnabled)))
@@ -132,7 +138,7 @@ public final class TrackerCommands {
 		source.sendFeedback(Component.translatable("msg.uniqueitemtracker.summary_count", db.size()));
 		StringBuilder counts = new StringBuilder("§7");
 		for (Map.Entry<String, Integer> e : db.countByCategory().entrySet()) {
-			counts.append(e.getKey().equals("Armour") ? "Armour" : e.getKey() + "s").append(": §f").append(e.getValue()).append("§7  ");
+			counts.append(I18n.get(categoryLabelKey(e.getKey()))).append(": §f").append(e.getValue()).append("§7  ");
 		}
 		source.sendFeedback(Component.literal(counts.toString().strip()));
 		List<ItemRecord> recent = db.all();
@@ -141,6 +147,16 @@ public final class TrackerCommands {
 		}
 		source.sendFeedback(Component.translatable("msg.uniqueitemtracker.summary_help"));
 		return 1;
+	}
+
+	private static String categoryLabelKey(String category) {
+		return switch (category) {
+			case "Tool" -> "gui.uniqueitemtracker.filter_tools";
+			case "Weapon" -> "gui.uniqueitemtracker.filter_weapons";
+			case "Armour" -> "gui.uniqueitemtracker.filter_armour";
+			case ItemIdParser.MISSION_CRYSTAL -> "gui.uniqueitemtracker.filter_mission_crystals";
+			default -> "gui.uniqueitemtracker.filter_items";
+		};
 	}
 
 	private int showList(CommandContext<FabricClientCommandSource> ctx, int page) {
@@ -253,16 +269,40 @@ public final class TrackerCommands {
 		return 1;
 	}
 
-	/** "#LWZOZGBW Mythic Pick (Tool) - Wazupbutrcup - Inventory (Wazupbutrcup), 5m ago" */
+	/** "#LWZOZGBW Mythic Pick (Tool) - Wazupbutrcup - Inventory (Wazupbutrcup), 5m ago"; click it for /uit info. */
 	private static void sendLine(FabricClientCommandSource source, ItemRecord r) {
 		Sighting last = r.lastSighting();
-		source.sendFeedback(Component.literal("§b" + r.label() + " §8(" + r.category + ")"
+		String text = "§b" + r.label() + " §8(" + r.category + ")"
 				+ (r.owner != null ? I18n.get("msg.uniqueitemtracker.line_owner_suffix", r.owner) : "")
 				+ (last != null ? I18n.get("msg.uniqueitemtracker.line_sighting_suffix", last.describe()) : "")
-				+ " §8" + Format.ago(r.lastSeen, System.currentTimeMillis())));
+				+ " §8" + Format.ago(r.lastSeen, System.currentTimeMillis());
+		source.sendFeedback(Component.literal(text).withStyle(style -> ChatEvents.runCommand(style,
+				"/uit info " + r.id, Component.translatable("msg.uniqueitemtracker.click_for_details"))));
 	}
 
-	private static void sendDetails(FabricClientCommandSource source, ItemRecord r) {
+	/** /uit watch (list), or /uit watch <item code / ID / player> to start or stop watching it. */
+	private int watch(CommandContext<FabricClientCommandSource> ctx, String target) {
+		FabricClientCommandSource source = ctx.getSource();
+		if (target == null) {
+			if (config.watchlist.isEmpty()) {
+				source.sendFeedback(Component.translatable("msg.uniqueitemtracker.watch_empty"));
+			} else {
+				source.sendFeedback(Component.translatable("msg.uniqueitemtracker.watch_list", config.watchlist.size()));
+				for (String entry : config.watchlist) {
+					source.sendFeedback(Component.literal("§7 - §f" + entry).withStyle(style -> ChatEvents.runCommand(style,
+							"/uit watch " + entry, Component.translatable("msg.uniqueitemtracker.click_to_unwatch"))));
+				}
+			}
+			return 1;
+		}
+		boolean now = AlertRules.toggle(config.watchlist, target);
+		config.save();
+		source.sendFeedback(Component.translatable(now ? "msg.uniqueitemtracker.watch_added" : "msg.uniqueitemtracker.watch_removed",
+				AlertRules.normalize(target)));
+		return 1;
+	}
+
+	private void sendDetails(FabricClientCommandSource source, ItemRecord r) {
 		Consumer<String> line = text -> source.sendFeedback(Component.literal(text));
 		line.accept(I18n.get("msg.uniqueitemtracker.detail_header", r.label()));
 		line.accept(I18n.get("msg.uniqueitemtracker.detail_id", r.id));
@@ -303,5 +343,14 @@ public final class TrackerCommands {
 		for (Sighting s : r.sightings.subList(from, r.sightings.size())) {
 			line.accept(I18n.get("msg.uniqueitemtracker.detail_history_line", Format.dateTime(s.first), s.describe()));
 		}
+		String toolSearch = TrackerScreen.toolSearchCommand(r);
+		String entry = AlertRules.itemEntry(r);
+		boolean watching = AlertRules.isWatching(config.watchlist, entry);
+		source.sendFeedback(Component.translatable("msg.uniqueitemtracker.detail_toolsearch").withStyle(style -> ChatEvents.suggestCommand(style,
+						toolSearch, Component.translatable("msg.uniqueitemtracker.click_to_paste", toolSearch)))
+				.append(Component.literal("  "))
+				.append(Component.translatable(watching ? "msg.uniqueitemtracker.detail_unwatch" : "msg.uniqueitemtracker.detail_watch")
+						.withStyle(style -> ChatEvents.runCommand(style, "/uit watch " + entry,
+								Component.translatable(watching ? "msg.uniqueitemtracker.click_to_unwatch" : "msg.uniqueitemtracker.click_to_watch")))));
 	}
 }

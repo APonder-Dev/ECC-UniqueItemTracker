@@ -3,6 +3,7 @@ package dev.aponder.uniqueitemtracker.scan;
 import dev.aponder.uniqueitemtracker.UniqueItemTrackerClient;
 import dev.aponder.uniqueitemtracker.compat.ClientChat;
 import dev.aponder.uniqueitemtracker.compat.ClientScreens;
+import dev.aponder.uniqueitemtracker.compat.ClientToasts;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemInfo;
 import dev.aponder.uniqueitemtracker.data.ItemDatabase.ItemRecord;
@@ -11,6 +12,7 @@ import dev.aponder.uniqueitemtracker.data.TrackerConfig;
 import dev.aponder.uniqueitemtracker.parse.ItemIdParser;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -37,6 +39,7 @@ import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /** Periodically looks at your inventory, opened containers and (if enabled) nearby entities, and records the uniquely-IDed items. */
 public class ItemScanner {
@@ -51,7 +54,10 @@ public class ItemScanner {
 
 	private final ItemDatabase db;
 	private final TrackerConfig config;
+	private static final SystemToast.SystemToastId TOAST_ID = new SystemToast.SystemToastId(6000L);
+
 	private final List<ItemRecord> newThisTick = new ArrayList<>();
+	private final List<Spotted> watchedThisTick = new ArrayList<>();
 	private int ticks;
 
 	private BlockPos lastUsedBlock;
@@ -101,6 +107,7 @@ public class ItemScanner {
 			db.save();
 		}
 		announceNew(client);
+		announceWatched(client);
 	}
 
 	private void scanInventory(Minecraft client) {
@@ -139,9 +146,12 @@ public class ItemScanner {
 				continue;
 			}
 			BlockPos pos = entity.blockPosition();
+			// Things that move (dropped items drifting, mobs walking) are keyed by entity, not position,
+			// so moving doesn't log a new sighting (and a stray alert) every block.
+			String entityId = entity.getUUID().toString();
 			switch (entity) {
 				case ItemEntity item -> record(client, item.getItem(), () -> new Sighting(
-						"ground:" + dim + ":" + pos.toShortString(), "On ground", null, dim, pos.getX(), pos.getY(), pos.getZ()));
+						"ground:" + dim + ":" + entityId, "On ground", null, dim, pos.getX(), pos.getY(), pos.getZ()));
 				case ItemFrame frame -> record(client, frame.getItem(), () -> new Sighting(
 						"frame:" + dim + ":" + pos.toShortString(), "Item frame", null, dim, pos.getX(), pos.getY(), pos.getZ()));
 				case LivingEntity living -> {
@@ -149,7 +159,7 @@ public class ItemScanner {
 					// Players are identified by name; mobs and armour stands by where they stand.
 					String key = living instanceof Player
 							? "equip:" + holder
-							: "equip:" + BuiltInRegistries.ENTITY_TYPE.getKey(living.getType()) + ":" + dim + ":" + pos.toShortString();
+							: "equip:" + BuiltInRegistries.ENTITY_TYPE.getKey(living.getType()) + ":" + entityId;
 					String where = living instanceof Player ? "Equipped" : "Equipped by mob";
 					for (EquipmentSlot slot : EquipmentSlot.values()) {
 						record(client, living.getItemBySlot(slot), () -> new Sighting(
@@ -172,11 +182,15 @@ public class ItemScanner {
 		}
 		Sighting seen = sighting.get();
 		long now = System.currentTimeMillis();
-		switch (db.observeDetailed(parsed, info(stack), seen, server(client), now)) {
-			case NEW_ITEM -> newThisTick.add(db.get(parsed.id()));
+		String me = client.player.getName().getString();
+		ItemRecord before = db.get(parsed.id());
+		String previousOwner = before == null ? null : before.owner;
+		ItemDatabase.Observation observation = db.observeDetailed(parsed, info(stack), seen, server(client), now);
+		ItemRecord r = db.get(parsed.id());
+		switch (observation) {
+			case NEW_ITEM -> newThisTick.add(r);
 			case NEW_PLACE -> {
-				ItemRecord r = db.get(parsed.id());
-				String where = StrayAlerts.check(r, seen, client.player.getName().getString(), now);
+				String where = StrayAlerts.check(r, seen, me, now);
 				if (where != null && config.strayAlerts) {
 					strayAlert(client, r, where);
 				}
@@ -184,7 +198,15 @@ public class ItemScanner {
 			case SAME_PLACE -> {
 			}
 		}
+		if (config.ownerAlerts && AlertRules.ownerChanged(previousOwner, r.owner)) {
+			ownerAlert(client, r, previousOwner);
+		}
+		if (observation != ItemDatabase.Observation.SAME_PLACE && AlertRules.watched(config.watchlist, r, seen, me)) {
+			watchedThisTick.add(new Spotted(r, seen.describe()));
+		}
 	}
+
+	private record Spotted(ItemRecord record, String where) {}
 
 	/** The item's unique ID, or null if it has none. */
 	public static ItemIdParser.ParsedId parse(ItemStack stack) {
@@ -228,10 +250,34 @@ public class ItemScanner {
 				enchantments);
 	}
 
-	private static void strayAlert(Minecraft client, ItemRecord r, String where) {
-		ClientChat.send(client.player, Component.literal("§c[Unique Items] §fYour §b" + r.label() + " §fwas seen: §e" + where));
-		client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0f));
+	private void strayAlert(Minecraft client, ItemRecord r, String where) {
+		alert(client, Component.translatable("msg.uniqueitemtracker.stray_alert", r.label(), where),
+				Component.translatable("toast.uniqueitemtracker.stray_title"),
+				Component.translatable("toast.uniqueitemtracker.item_where", r.label(), where));
+		bell(client);
 		UniqueItemTrackerClient.LOGGER.info("Stray item {} seen: {}", r.id, where);
+	}
+
+	private void ownerAlert(Minecraft client, ItemRecord r, String previousOwner) {
+		alert(client, Component.translatable("msg.uniqueitemtracker.owner_alert", r.label(), previousOwner, r.owner),
+				Component.translatable("toast.uniqueitemtracker.owner_title"),
+				Component.translatable("toast.uniqueitemtracker.owner_body", r.label(), previousOwner, r.owner));
+		UniqueItemTrackerClient.LOGGER.info("Owner of {} changed: {} -> {}", r.id, previousOwner, r.owner);
+	}
+
+	/** Shows an alert as a toast, a chat line or both, per the Alerts setting. */
+	private void alert(Minecraft client, Component chat, Component toastTitle, Component toastBody) {
+		TrackerConfig.AlertStyle style = config.alertStyle == null ? TrackerConfig.AlertStyle.TOAST : config.alertStyle;
+		if (style != TrackerConfig.AlertStyle.TOAST && client.player != null) {
+			ClientChat.send(client.player, chat);
+		}
+		if (style != TrackerConfig.AlertStyle.CHAT) {
+			ClientToasts.show(client, TOAST_ID, toastTitle, toastBody);
+		}
+	}
+
+	private static void bell(Minecraft client) {
+		client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0f));
 	}
 
 	private void announceNew(Minecraft client) {
@@ -242,15 +288,41 @@ public class ItemScanner {
 			if (newThisTick.size() <= 3) {
 				for (ItemRecord r : newThisTick) {
 					Sighting s = r.lastSighting();
-					ClientChat.send(client.player, Component.literal("§6[Unique Items] §fNew " + r.category.toLowerCase()
-							+ ": §b" + r.label() + " §7- " + (s == null ? "" : s.describe())));
+					String where = s == null ? "" : s.describe();
+					String category = r.category == null ? "item" : r.category.toLowerCase(Locale.ROOT);
+					alert(client, Component.translatable("msg.uniqueitemtracker.announce_new", category, r.label(), where),
+							Component.translatable("toast.uniqueitemtracker.new_title", category),
+							Component.translatable("toast.uniqueitemtracker.item_where", r.label(), where));
 				}
 			} else {
-				ClientChat.send(client.player, Component.literal("§6[Unique Items] §fLogged §b" + newThisTick.size()
-						+ "§f new IDs §7(/uit list)"));
+				alert(client, Component.translatable("msg.uniqueitemtracker.announce_many", newThisTick.size()),
+						Component.translatable("toast.uniqueitemtracker.many_title", newThisTick.size()),
+						Component.translatable("toast.uniqueitemtracker.many_body"));
 			}
 		}
 		newThisTick.clear();
+	}
+
+	/** Watched items seen somewhere new this tick; batched so a watched player walking past is one alert, not six. */
+	private void announceWatched(Minecraft client) {
+		if (watchedThisTick.isEmpty()) {
+			return;
+		}
+		if (client.player != null) {
+			if (watchedThisTick.size() <= 2) {
+				for (Spotted s : watchedThisTick) {
+					alert(client, Component.translatable("msg.uniqueitemtracker.watch_alert", s.record().label(), s.where()),
+							Component.translatable("toast.uniqueitemtracker.watch_title"),
+							Component.translatable("toast.uniqueitemtracker.item_where", s.record().label(), s.where()));
+				}
+			} else {
+				alert(client, Component.translatable("msg.uniqueitemtracker.watch_alert_many", watchedThisTick.size()),
+						Component.translatable("toast.uniqueitemtracker.watch_title"),
+						Component.translatable("toast.uniqueitemtracker.watch_many_body", watchedThisTick.size()));
+			}
+			bell(client);
+		}
+		watchedThisTick.clear();
 	}
 
 	private static String dimension(Minecraft client) {
