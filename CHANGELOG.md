@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-26
 
 ### Added
 - Support for Minecraft 26.4 and 26.4.1. The 26.4 jar needs Fabric Loader 0.20.1 or newer, since
@@ -75,4 +75,5 @@ Initial public release, with support for Minecraft 1.21.1, 1.21.11, 26.1, and 26
   English; they now go through the lang file like everything else.
 - Unstarring an item while the Favorites filter is on now removes it from the list immediately.
 
+[1.1.0]: https://github.com/APonder-Dev/ECC-UniqueItemTracker/releases/tag/v1.1.0
 [1.0.0]: https://github.com/APonder-Dev/ECC-UniqueItemTracker/releases/tag/v1.0.0
