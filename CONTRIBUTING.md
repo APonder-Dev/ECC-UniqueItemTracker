@@ -5,7 +5,7 @@ Thanks for taking a look at this. A few things that'll save everyone time:
 ## Setup
 
 ```bash
-./gradlew :26.3:build       # or :26.1:, :1.21.11:, :1.21.1: - build one version
+./gradlew :26.4:build       # or :26.3:, :26.1:, :1.21.11:, :1.21.1: - build one version
 ./gradlew :26.3:runClient   # launch the game with the mod loaded
 ./gradlew test              # run the unit tests (version-agnostic, runs once)
 ```

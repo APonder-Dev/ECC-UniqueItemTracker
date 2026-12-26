@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+- Support for Minecraft 26.4 and 26.4.1. The 26.4 jar needs Fabric Loader 0.20.1 or newer, since
+  Fabric API for 26.4 does.
+
+### Changed
+- Build tooling: Fabric Loom 1.19.7 (from 1.18), which is needed to set up 26.4, and
+  loom-back-compat 0.4.4.
+
 ### Fixed
 - Saving no longer freezes the game for a moment with a large item list: the list is written on a
   background thread, and `items.json` is now compact (about 45% smaller).

@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mc: ["1.21.1", "1.21.11", "26.1", "26.3"]
+        mc: ["1.21.1", "1.21.11", "26.1", "26.3", "26.4"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
           files: jars/*.jar
           generate_release_notes: true
           body: |
-            Supports Minecraft **1.21.1**, **1.21.11**, **26.1**, and **26.3**. Grab the jar
+            Supports Minecraft **1.21.1**, **1.21.11**, **26.1**, **26.3**, and **26.4** (including 26.4.1). Grab the jar
             matching your Minecraft version from the assets below and drop it in your `mods`
             folder. See [CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)
             for what's new.

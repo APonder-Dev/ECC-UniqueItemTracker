@@ -123,6 +123,24 @@ since several boundaries here (e.g. the upper edge of the 1.21.2-1.21.8 Optional
 the lower edge of the 1.21.9/1.21.10 early-rewrite era) were narrowed to a single patch but not
 exhaustively checked between every version in the gaps (1.21.4, 1.21.6, 1.21.7).
 
+## 26.3 -> 26.4: render parameters moved onto the graphics object
+
+Confirmed with `javap` against the 26.3 and 26.4 mapped jars, then by compiling:
+- `Screen.extractRenderState(GuiGraphicsExtractor, int mouseX, int mouseY, float partialTick)`
+  became `extractRenderState(GuiGraphicsExtractor)`; the mouse position and partial tick are now
+  `graphics.mouseX()` / `mouseY()` / `partialTicks()`. `TrackerScreen` and `SettingsScreen` each
+  have a `//? if >=26.4` pair of method headers; the bodies are shared.
+- `AbstractWidget.visible` became protected, with `setVisible(boolean)` added (26.4 only - older
+  versions have no setter, so the field write stays behind the guard).
+- `SimpleSoundInstance.forUI(Holder<SoundEvent>, float pitch)` was removed; `forUI(Holder)` uses the
+  same default pitch of 1.
+- Setting 26.4 up needs Fabric Loom 1.19 or newer: Loom 1.18 fails while reading 26.4's version
+  metadata (`NumberFormatException: For input string: "3-mojang"`). Loom 1.20 needs Gradle 9.9+,
+  so this repo is on 1.19.7 for now.
+- Fabric API for 26.4 requires Fabric Loader 0.20.0+, so the 26.4 node overrides
+  `deps.fabric_loader` in `stonecutter.properties.toml` (the jar then declares `>=0.20.1`); the
+  other nodes keep the global 0.19.5.
+
 ## Fabric API / loader coordinates
 
 Each version's exact `fabric_api`/`fabric_loader` coordinates live in

@@ -286,6 +286,9 @@ public class TrackerScreen extends Screen {
 			return;
 		}
 		ItemRecord r = selectedId == null ? null : db.get(selectedId);
+		//? if >=26.4 {
+		/*noteBox.setVisible(r != null);*/
+		//?} else
 		noteBox.visible = r != null;
 		String id = r == null ? null : r.id;
 		if (!java.util.Objects.equals(id, noteBoxId)) {
@@ -371,9 +374,18 @@ public class TrackerScreen extends Screen {
 
 	// ---- rendering ----
 
+	// 26.4 dropped the mouse/partial-tick parameters; the mouse position is on the graphics object now.
+	//? if >=26.4 {
+	/*@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
+		int mouseX = graphics.mouseX();
+		int mouseY = graphics.mouseY();
+	*///?} else {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	//?}
 
 		graphics.text(font, I18n.get("gui.uniqueitemtracker.title"), PAD, 8, TITLE, true);
 		String count = results.size() == db.size()

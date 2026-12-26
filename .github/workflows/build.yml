@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mc: ["1.21.1", "1.21.11", "26.1", "26.3"]
+        mc: ["1.21.1", "1.21.11", "26.1", "26.3", "26.4"]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

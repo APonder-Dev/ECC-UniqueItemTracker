@@ -277,6 +277,10 @@ public class ItemScanner {
 	}
 
 	private static void bell(Minecraft client) {
+		// 26.4 removed forUI(sound, pitch); its one-argument form uses the same default pitch of 1.
+		//? if >=26.4 {
+		/*client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL));*/
+		//?} else
 		client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL, 1.0f));
 	}
 

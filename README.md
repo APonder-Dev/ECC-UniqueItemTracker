@@ -100,6 +100,7 @@ All of the mod's files — your tracked items, settings, exports, and share file
 
 | Minecraft version | Status |
 | --- | --- |
+| 26.4 (and 26.4.1) | Supported |
 | 26.3 | Supported |
 | 26.1 | Supported |
 | 1.21.11 | Supported |
@@ -116,7 +117,7 @@ version-gated blocks (`//? if`) wherever the Minecraft API actually differs betw
 above. [COMPATIBILITY.md](COMPATIBILITY.md) documents exactly what differs between eras and why.
 
 ```bash
-./gradlew :26.3:build   # or :26.1:build, :1.21.11:build, :1.21.1:build
+./gradlew :26.4:build   # or :26.3:build, :26.1:build, :1.21.11:build, :1.21.1:build
 ./gradlew :26.3:runClient   # launches the game with the mod loaded, for testing
 ```
 

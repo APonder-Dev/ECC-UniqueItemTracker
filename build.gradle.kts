@@ -23,7 +23,7 @@ dependencies {
 	loomx.applyMojangMappings()
 
 	// `mod...` works even on 26.1+ - loom-back-compat converts it as needed.
-	modImplementation("net.fabricmc:fabric-loader:${property("deps.fabric_loader")}")
+	modImplementation("net.fabricmc:fabric-loader:${sc.properties.get<String>("deps.fabric_loader")}")
 	modImplementation("net.fabricmc.fabric-api:fabric-api:${sc.properties.get<String>("deps.fabric_api")}")
 	// Optional: only wired at compile time so the Settings screen shows up in the Mods menu.
 	// Never bundled or required - the mod works fine without ModMenu installed.

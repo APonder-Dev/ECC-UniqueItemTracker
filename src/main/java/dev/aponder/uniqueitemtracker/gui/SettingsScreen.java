@@ -129,9 +129,16 @@ public class SettingsScreen extends Screen {
 		statusColor = error ? 0xFFFF5555 : 0xFF55FF55;
 	}
 
+	// 26.4 dropped the mouse/partial-tick parameters (they're on the graphics object now).
+	//? if >=26.4 {
+	/*@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		super.extractRenderState(graphics);
+	*///?} else {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	//?}
 		graphics.centeredText(font, title, width / 2, 14, 0xFFFFAA00);
 		graphics.centeredText(font, I18n.get("settings.uniqueitemtracker.section_tracking"), width / 2, 28, 0xFFAAAAAA);
 		graphics.centeredText(font, I18n.get("settings.uniqueitemtracker.section_data"), width / 2, 40 + ROW * 4 + 1, 0xFFAAAAAA);
