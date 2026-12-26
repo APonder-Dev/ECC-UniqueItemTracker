@@ -45,6 +45,11 @@ public final class ItemIdParser {
 	private static final Pattern CUSTOM_STRING_ID = Pattern.compile(
 			"\"?([\\w:.\\-]*(?:uuid|unique)[\\w:.\\-]*)\"?\\s*:\\s*\"?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",
 			Pattern.CASE_INSENSITIVE);
+	/**
+	 * Keys like "owner_uuid" or "player_uuid" hold a person's UUID, which every item they own shares;
+	 * using one as the item's ID would merge all of that person's items into one.
+	 */
+	private static final Pattern PERSON_KEY = Pattern.compile("owner|player|creator|crafter|maker|profile|(?:made|acquired|signed)_?by", Pattern.CASE_INSENSITIVE);
 	/** {@code uuid: [I; 1, 2, 3, 4]} in custom data. */
 	private static final Pattern CUSTOM_INT_ARRAY_ID = Pattern.compile(
 			"\"?([\\w:.\\-]*(?:uuid|unique)[\\w:.\\-]*)\"?\\s*:\\s*\\[I;\\s*(-?\\d+),\\s*(-?\\d+),\\s*(-?\\d+),\\s*(-?\\d+)\\s*]",
@@ -133,8 +138,8 @@ public final class ItemIdParser {
 			return mission;
 		}
 		if (uuid != null) {
-			// Only the owner's UUID: every item they own shares it, so key on the whole lore instead.
-			return new ParsedId("U-" + hash(String.join("\n", lines)), null, owner, uuid, "lore");
+			// Only the owner's UUID: every item they own shares it, so key on the lore instead.
+			return new ParsedId("U-" + hash(stableLore(lines)), null, owner, uuid, "lore");
 		}
 		return null;
 	}
@@ -161,6 +166,18 @@ public final class ItemIdParser {
 		return new ParsedId(id, null, owner, uuid, "lore", mission, acquired);
 	}
 
+	/**
+	 * The lore with levels and numbers taken out, so an item whose lore counts something ("Uses: 5",
+	 * "(BOOST) II") keeps the same ID as those go up or down.
+	 */
+	static String stableLore(List<String> lines) {
+		StringBuilder sb = new StringBuilder();
+		for (String line : lines) {
+			sb.append(LoreDiff.base(line).replaceAll("\\d[\\d,.]*", "#")).append('\n');
+		}
+		return sb.toString();
+	}
+
 	/** Stable 10-character code for a piece of text. */
 	static String hash(String text) {
 		return UUID.nameUUIDFromBytes(text.getBytes(java.nio.charset.StandardCharsets.UTF_8))
@@ -172,11 +189,16 @@ public final class ItemIdParser {
 			return null;
 		}
 		Matcher m = CUSTOM_STRING_ID.matcher(snbt);
-		if (m.find()) {
-			return m.group(2).toLowerCase(Locale.ROOT);
+		while (m.find()) {
+			if (!PERSON_KEY.matcher(m.group(1)).find()) {
+				return m.group(2).toLowerCase(Locale.ROOT);
+			}
 		}
 		m = CUSTOM_INT_ARRAY_ID.matcher(snbt);
-		if (m.find()) {
+		while (m.find()) {
+			if (PERSON_KEY.matcher(m.group(1)).find()) {
+				continue;
+			}
 			long most = ((long) Integer.parseInt(m.group(2)) << 32) | (Integer.parseInt(m.group(3)) & 0xFFFFFFFFL);
 			long least = ((long) Integer.parseInt(m.group(4)) << 32) | (Integer.parseInt(m.group(5)) & 0xFFFFFFFFL);
 			return new UUID(most, least).toString();

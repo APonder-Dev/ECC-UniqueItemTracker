@@ -104,7 +104,7 @@ public class ItemScanner {
 		}
 		if ((ticks % SAVE_INTERVAL == 0 && db.isDirty())
 				|| (ticks % TIMESTAMP_SAVE_INTERVAL == 0 && db.hasUnsavedChanges())) {
-			db.save();
+			db.saveAsync();
 		}
 		announceNew(client);
 		announceWatched(client);
@@ -201,7 +201,7 @@ public class ItemScanner {
 		if (config.ownerAlerts && AlertRules.ownerChanged(previousOwner, r.owner)) {
 			ownerAlert(client, r, previousOwner);
 		}
-		if (observation != ItemDatabase.Observation.SAME_PLACE && AlertRules.watched(config.watchlist, r, seen, me)) {
+		if (observation != ItemDatabase.Observation.SAME_PLACE && AlertRules.watched(config.watchlist, r, seen, me, now)) {
 			watchedThisTick.add(new Spotted(r, seen.describe()));
 		}
 	}

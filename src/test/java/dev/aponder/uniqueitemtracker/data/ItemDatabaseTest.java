@@ -309,6 +309,78 @@ class ItemDatabaseTest {
 		assertEquals(1, r.sightings.size());
 	}
 
+	@Test
+	void savesInTheBackgroundAndLoadsBack(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		java.nio.file.Path file = dir.resolve("items.json");
+		ItemDatabase db = ItemDatabase.load(file);
+		db.observe(ItemIdParser.parse(MYTHIC_PICK_LORE, null),
+				new ItemInfo("Mythic Pick", "minecraft:netherite_pickaxe", MYTHIC_PICK_LORE, List.of()), inv("Wazupbutrcup"), "ecc", 1000);
+		db.saveAsync().get();
+		assertFalse(db.hasUnsavedChanges());
+		// Compact, not pretty-printed: big lists stay small.
+		assertFalse(java.nio.file.Files.readString(file).contains("\n"));
+		ItemDatabase reloaded = ItemDatabase.load(file);
+		assertEquals("Mythic Pick", reloaded.get("#LWZOZGBW").name);
+		assertEquals(1, reloaded.get("#LWZOZGBW").sightings.size());
+	}
+
+	@Test
+	void saveCopyKeepsEveryField() throws Exception {
+		ItemRecord r = new ItemRecord();
+		for (java.lang.reflect.Field f : ItemRecord.class.getFields()) {
+			if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+				continue;
+			}
+			Class<?> t = f.getType();
+			if (t == String.class) {
+				f.set(r, f.getName() + "-value");
+			} else if (t == long.class) {
+				f.setLong(r, 42);
+			} else if (t == boolean.class) {
+				f.setBoolean(r, true);
+			} else if (t == List.class) {
+				// Filled in below with real elements.
+			} else {
+				throw new AssertionError("copy() test doesn't know how to fill " + f.getName() + "; add it to both");
+			}
+		}
+		r.lore = new java.util.ArrayList<>(List.of("a"));
+		r.enchantments = new java.util.ArrayList<>(List.of("Efficiency V"));
+		Sighting s = inv("Steve");
+		s.first = 1;
+		s.last = 2;
+		s.via = "Alex";
+		r.sightings = new java.util.ArrayList<>(List.of(s));
+		r.changes = new java.util.ArrayList<>(List.of(new ItemDatabase.ItemChange(3, ItemDatabase.ItemChange.OWNER, "A", "B")));
+		com.google.gson.Gson gson = new com.google.gson.Gson();
+		assertEquals(gson.toJson(r), gson.toJson(r.copy()));
+	}
+
+	@Test
+	void oldLoreHashIdsAreRekeyedAndDuplicatesCombined(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+		// 1.0.0 split this item in two when "Uses" went from 5 to 4.
+		String uuid = "00000000-0000-0000-0000-000000000001";
+		String json = "[" + oldRecord("U-OLD0000001", "Uses: 5", uuid, 100, 200, "inv:Steve")
+				+ "," + oldRecord("U-OLD0000002", "Uses: 4", uuid, 300, 400, "container:Chest") + "]";
+		java.nio.file.Path file = dir.resolve("items.json");
+		java.nio.file.Files.writeString(file, json);
+
+		ItemDatabase db = ItemDatabase.load(file);
+		assertEquals(1, db.size());
+		ItemRecord r = db.all().getFirst();
+		assertEquals(ItemIdParser.parse(List.of("Blessed", "Uses: 3", uuid), null).id(), r.id);
+		assertEquals(List.of("Blessed", "Uses: 4", uuid), r.lore); // the newer one's details
+		assertEquals(100, r.firstSeen);
+		assertEquals(2, r.sightings.size());
+		assertTrue(db.isDirty());
+	}
+
+	private static String oldRecord(String id, String uses, String uuid, long first, long last, String key) {
+		return "{\"id\":\"" + id + "\",\"name\":\"Charm\",\"itemType\":\"minecraft:paper\",\"lore\":[\"Blessed\",\"" + uses
+				+ "\",\"" + uuid + "\"],\"firstSeen\":" + first + ",\"lastSeen\":" + last
+				+ ",\"sightings\":[{\"key\":\"" + key + "\",\"where\":\"x\",\"first\":" + first + ",\"last\":" + last + "}]}";
+	}
+
 	private static List<String> crystalLore(String mission, String date, String time) {
 		return List.of(
 				"Official Mission Completion Certificate!",

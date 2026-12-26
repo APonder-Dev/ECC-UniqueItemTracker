@@ -18,10 +18,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /** Every unique ID seen so far, stored in config/uniqueitemtracker/items.json. */
 public class ItemDatabase {
+	/** Share files are pretty-printed for people to read; items.json is compact, since it can get big. */
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+	private static final Gson DATA_GSON = new Gson();
+	private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(r -> {
+		Thread thread = new Thread(r, "UniqueItemTracker-save");
+		thread.setDaemon(true);
+		return thread;
+	});
 	/** Oldest sightings are dropped past this, except the very first one. */
 	static final int MAX_SIGHTINGS = 100;
 	/** Oldest changes are dropped past this. */
@@ -61,6 +72,36 @@ public class ItemDatabase {
 
 		public String label() {
 			return (shortCode != null ? "#" + shortCode + " " : "") + name + (detail != null ? " - " + detail : "");
+		}
+
+		/**
+		 * A copy that's safe to save from another thread while this one keeps changing: the lists and
+		 * sightings that get changed in place are copied, everything else is replaced rather than edited.
+		 */
+		ItemRecord copy() {
+			ItemRecord c = new ItemRecord();
+			c.id = id;
+			c.shortCode = shortCode;
+			c.owner = owner;
+			c.ownerUuid = ownerUuid;
+			c.detail = detail;
+			c.acquired = acquired;
+			c.name = name;
+			c.itemType = itemType;
+			c.category = category;
+			c.lore = lore;
+			c.enchantments = enchantments;
+			c.server = server;
+			c.firstSeen = firstSeen;
+			c.lastSeen = lastSeen;
+			c.sightings = new ArrayList<>(sightings.size());
+			for (Sighting s : sightings) {
+				c.sightings.add(s.copy());
+			}
+			c.changes = changes == null ? null : new ArrayList<>(changes);
+			c.note = note;
+			c.pinned = pinned;
+			return c;
 		}
 	}
 
@@ -123,6 +164,14 @@ public class ItemDatabase {
 			this.z = z;
 		}
 
+		Sighting copy() {
+			Sighting c = new Sighting(key, where, holder, dimension, x, y, z);
+			c.first = first;
+			c.last = last;
+			c.via = via;
+			return c;
+		}
+
 		public String describe() {
 			StringBuilder sb = new StringBuilder(where);
 			if (holder != null) {
@@ -149,6 +198,8 @@ public class ItemDatabase {
 	private boolean dirty;
 	/** Only last-seen times changed since the last save. */
 	private boolean timestampsDirty;
+	/** The last background write failed; try again at the next save. */
+	private volatile boolean writeFailed;
 
 	public static ItemDatabase load(Path path) {
 		ItemDatabase db = new ItemDatabase();
@@ -158,6 +209,7 @@ public class ItemDatabase {
 				List<ItemRecord> list = GSON.fromJson(reader, new TypeToken<List<ItemRecord>>() {}.getType());
 				if (list != null) {
 					int dropped = 0;
+					int rekeyed = 0;
 					for (ItemRecord record : list) {
 						if (!normalize(record)) {
 							continue;
@@ -173,10 +225,20 @@ public class ItemDatabase {
 							// Categories can gain new rules between versions; re-sort what's already logged.
 							record.category = ItemIdParser.category(record.itemType, record.name, record.lore);
 						}
-						db.items.put(record.id, record);
+						String stableId = stableLoreId(record);
+						if (stableId != null && !stableId.equals(record.id)) {
+							record.id = stableId;
+							rekeyed++;
+						}
+						ItemRecord existing = db.items.get(record.id);
+						db.items.put(record.id, existing == null ? record : combine(existing, record));
 					}
 					if (dropped > 0) {
 						UniqueItemTrackerClient.LOGGER.info("Dropped {} records keyed by owner UUID; they will be re-logged by #code", dropped);
+						db.dirty = true;
+					}
+					if (rekeyed > 0) {
+						UniqueItemTrackerClient.LOGGER.info("Re-keyed {} code-less items so changing numbers in their lore no longer split them", rekeyed);
 						db.dirty = true;
 					}
 				}
@@ -217,6 +279,41 @@ public class ItemDatabase {
 			}
 		}
 		return out;
+	}
+
+	/**
+	 * 1.0.0 keyed items with no #code by a hash of their exact lore, so a lore line that counts
+	 * something ("Uses: 5") split one item into several records. Returns the ID such an item gets
+	 * now, or null if it isn't one.
+	 */
+	private static String stableLoreId(ItemRecord record) {
+		if (!record.id.startsWith("U-")) {
+			return null;
+		}
+		ItemIdParser.ParsedId parsed = ItemIdParser.parseLore(record.lore);
+		return parsed != null && parsed.id().startsWith("U-") ? parsed.id() : null;
+	}
+
+	/** Two records that turned out to be the same item: the more recently seen one's details, both histories. */
+	private static ItemRecord combine(ItemRecord a, ItemRecord b) {
+		ItemRecord keep = b.lastSeen > a.lastSeen ? b : a;
+		ItemRecord other = keep == a ? b : a;
+		keep.firstSeen = Math.min(keep.firstSeen, other.firstSeen);
+		keep.sightings.addAll(other.sightings);
+		keep.sightings.sort(Comparator.comparingLong(s -> s.first));
+		while (keep.sightings.size() > MAX_SIGHTINGS) {
+			keep.sightings.remove(1);
+		}
+		keep.changes.addAll(other.changes);
+		keep.changes.sort(Comparator.comparingLong(c -> c.at));
+		while (keep.changes.size() > MAX_CHANGES) {
+			keep.changes.removeFirst();
+		}
+		if (keep.note == null) {
+			keep.note = other.note;
+		}
+		keep.pinned |= other.pinned;
+		return keep;
 	}
 
 	/** Older versions keyed code-less items (e.g. Mission Crystals) by the owner UUID in their lore. */
@@ -512,32 +609,63 @@ public class ItemDatabase {
 
 	/** Something worth saving soon changed: a new item, a new place, a change, a note, a delete. */
 	public boolean isDirty() {
-		return dirty;
+		return dirty || writeFailed;
 	}
 
 	/** Anything unsaved at all, including last-seen times. */
 	public boolean hasUnsavedChanges() {
-		return dirty || timestampsDirty;
+		return dirty || timestampsDirty || writeFailed;
 	}
 
+	/** Saves now and waits for the write to finish (on quit, and before anything reads items.json). */
 	public void save() {
-		if (path == null) {
-			dirty = false;
-			timestampsDirty = false;
+		Future<?> write = saveAsync();
+		if (write == null) {
 			return;
 		}
 		try {
-			Files.createDirectories(path.getParent());
-			Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
-			try (Writer writer = Files.newBufferedWriter(tmp)) {
-				GSON.toJson(new ArrayList<>(items.values()), writer);
-			}
-			Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-			dirty = false;
-			timestampsDirty = false;
-		} catch (IOException e) {
-			UniqueItemTrackerClient.LOGGER.warn("Failed to save {}", path, e);
+			write.get();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		} catch (ExecutionException e) {
+			UniqueItemTrackerClient.LOGGER.warn("Failed to save {}", path, e.getCause());
 		}
+	}
+
+	/**
+	 * Takes a cheap copy of the list and writes it on a background thread, so a big list doesn't
+	 * freeze the game while it's serialized. Writes run one at a time, in order. Returns the pending
+	 * write, or null if there's no file to write.
+	 */
+	public Future<?> saveAsync() {
+		dirty = false;
+		timestampsDirty = false;
+		writeFailed = false;
+		if (path == null) {
+			return null;
+		}
+		List<ItemRecord> snapshot = new ArrayList<>(items.size());
+		for (ItemRecord r : items.values()) {
+			snapshot.add(r.copy());
+		}
+		Path target = path;
+		return WRITER.submit(() -> {
+			try {
+				write(target, snapshot);
+			} catch (IOException e) {
+				writeFailed = true;
+				UniqueItemTrackerClient.LOGGER.warn("Failed to save {}", target, e);
+			}
+		});
+	}
+
+	private static void write(Path path, List<ItemRecord> records) throws IOException {
+		Files.createDirectories(path.getParent());
+		Path tmp = path.resolveSibling(path.getFileName() + ".tmp");
+		try (Writer writer = Files.newBufferedWriter(tmp)) {
+			DATA_GSON.toJson(records, writer);
+		}
+		Files.move(tmp, path, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 	}
 
 	// ---- sharing ----

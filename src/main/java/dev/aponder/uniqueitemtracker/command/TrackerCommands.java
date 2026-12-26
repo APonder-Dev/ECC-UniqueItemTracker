@@ -126,7 +126,7 @@ public final class TrackerCommands {
 		}
 		ItemRecord r = hits.getFirst();
 		db.setNote(r.id, text);
-		db.save();
+		db.saveAsync();
 		ctx.getSource().sendFeedback(text.isEmpty()
 				? Component.translatable("msg.uniqueitemtracker.note_cleared", r.label())
 				: Component.translatable("msg.uniqueitemtracker.note_set", r.label(), text));
@@ -203,7 +203,7 @@ public final class TrackerCommands {
 			return 0;
 		}
 		ItemRecord removed = db.remove(hits.getFirst().id);
-		db.save();
+		db.saveAsync();
 		ctx.getSource().sendFeedback(Component.translatable("msg.uniqueitemtracker.delete_done", removed.label()));
 		return 1;
 	}

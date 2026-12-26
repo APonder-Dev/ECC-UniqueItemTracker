@@ -60,6 +60,22 @@ class ItemIdParserTest {
 	}
 
 	@Test
+	void customDataSkipsPeoplesUuids() {
+		// Every item a player owns shares their UUID; using it would merge all their items into one.
+		assertNull(ItemIdParser.parseCustomData("{PublicBukkitValues:{\"ecc:owner_uuid\":\"108a587b-8fc0-4bb2-865a-427e1ab99aad\"}}"));
+		assertNull(ItemIdParser.parseCustomData("{PlayerUUID:[I; 1, 2, 3, 4]}"));
+		assertEquals("00000000-0000-0000-0000-000000000009", ItemIdParser.parseCustomData(
+				"{PublicBukkitValues:{\"ecc:owner_uuid\":\"108a587b-8fc0-4bb2-865a-427e1ab99aad\",\"ecc:item_uuid\":\"00000000-0000-0000-0000-000000000009\"}}"));
+	}
+
+	@Test
+	void uuidOnlyItemsKeepTheirIdWhenLoreNumbersChange() {
+		ParsedId before = ItemIdParser.parse(List.of("Blessed", "Uses: 5", "(BOOST) II", "00000000-0000-0000-0000-000000000001"), null);
+		ParsedId after = ItemIdParser.parse(List.of("Blessed", "Uses: 4", "(BOOST) III", "00000000-0000-0000-0000-000000000001"), null);
+		assertEquals(before.id(), after.id());
+	}
+
+	@Test
 	void categorisesItems() {
 		assertEquals("Tool", ItemIdParser.category("minecraft:netherite_pickaxe"));
 		assertEquals("Tool", ItemIdParser.category("minecraft:diamond_axe"));

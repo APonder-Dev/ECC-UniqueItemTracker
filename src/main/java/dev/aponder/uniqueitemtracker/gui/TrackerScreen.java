@@ -46,6 +46,7 @@ public class TrackerScreen extends Screen {
 	private static final int FILTER_WIDTH = 130;
 	private static final int PLAYER_WIDTH = 120;
 	private static final int POPUP_ROW = 12;
+	private static final int MIN_SEARCH_WIDTH = 90;
 	private static final int POPUP_WIDTH = 170;
 	/** Ticks a delete button stays armed waiting for the confirming click. */
 	private static final int CONFIRM_TICKS = 60;
@@ -157,7 +158,12 @@ public class TrackerScreen extends Screen {
 	@Override
 	protected void init() {
 		String query = search != null ? search.getValue() : initialQuery;
-		int searchWidth = width - PAD * 2 - (PLAYER_WIDTH + 4) - (FILTER_WIDTH + 4) - (BUTTON_WIDTH + 4);
+		// On narrow screens (e.g. GUI scale 3 at 1280x720) the buttons shrink so nothing overlaps.
+		int[] top = fitWidths(width - PAD * 2, 4, MIN_SEARCH_WIDTH, PLAYER_WIDTH, FILTER_WIDTH, BUTTON_WIDTH);
+		int playerWidth = top[1];
+		int filterWidth = top[2];
+		int sortWidth = top[3];
+		int searchWidth = width - PAD * 2 - (playerWidth + 4) - (filterWidth + 4) - (sortWidth + 4);
 		search = new EditBox(font, PAD, 22, searchWidth, 20, Component.literal("Search"));
 		search.setHint(Component.translatable("gui.uniqueitemtracker.search_hint"));
 		search.setMaxLength(100);
@@ -169,33 +175,35 @@ public class TrackerScreen extends Screen {
 		addRenderableWidget(search);
 
 		playerButton = addRenderableWidget(Button.builder(playerLabel(), b -> togglePlayerPopup())
-				.bounds(PAD + searchWidth + 4, 22, PLAYER_WIDTH, 20).build());
+				.bounds(PAD + searchWidth + 4, 22, playerWidth, 20).build());
 		playerPopupOpen = false;
 
 		filterButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.show_label", filter.label()), b -> filterDropdown.toggle())
-				.bounds(PAD + searchWidth + 4 + PLAYER_WIDTH + 4, 22, FILTER_WIDTH, 20).build());
+				.bounds(PAD + searchWidth + 4 + playerWidth + 4, 22, filterWidth, 20).build());
 		filterDropdown = new SimpleDropdown(filterButton, 150, filterLabels());
 
 		sortButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.sort_label", sort.label()), b -> sortDropdown.toggle())
-				.bounds(PAD + searchWidth + 4 + PLAYER_WIDTH + 4 + FILTER_WIDTH + 4, 22, BUTTON_WIDTH, 20).build());
+				.bounds(PAD + searchWidth + 4 + playerWidth + 4 + filterWidth + 4, 22, sortWidth, 20).build());
 		sortDropdown = new SimpleDropdown(sortButton, 110, sortLabels());
 
 		int buttonY = height - BOTTOM + 6;
+		// Copy, Delete, Delete shown on the left; Settings, Done on the right; at least 8px between the groups.
+		int[] bottom = fitWidths(width - PAD * 2 - 4, 4, 100, 70, 100, 70, 80);
 		copyButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.copy"), b -> copySelectedId())
-				.bounds(PAD, buttonY, 100, 20).build());
+				.bounds(PAD, buttonY, bottom[0], 20).build());
 		deleteButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.delete"), b -> deleteSelected())
-				.bounds(PAD + 104, buttonY, 70, 20).build());
+				.bounds(PAD + bottom[0] + 4, buttonY, bottom[1], 20).build());
 		deleteShownButton = addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.delete_shown"), b -> {
 			if (confirm(b)) {
 				deleteShown();
 			}
-		}).bounds(PAD + 178, buttonY, 100, 20).build());
+		}).bounds(PAD + bottom[0] + 4 + bottom[1] + 4, buttonY, bottom[2], 20).build());
 		armedButton = null;
 		addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.settings"), b ->
 						ClientScreens.set(minecraft, new SettingsScreen(this, config, actions)))
-				.bounds(width - PAD - 80 - 4 - 70, buttonY, 70, 20).build());
+				.bounds(width - PAD - bottom[4] - 4 - bottom[3], buttonY, bottom[3], 20).build());
 		addRenderableWidget(Button.builder(Component.translatable("gui.uniqueitemtracker.done"), b -> onClose())
-				.bounds(width - PAD - 80, buttonY, 80, 20).build());
+				.bounds(width - PAD - bottom[4], buttonY, bottom[4], 20).build());
 
 		favoriteButton = addRenderableWidget(Button.builder(favoriteLabel(false), b -> toggleFavorite())
 				.bounds(detailRight() - 22, panelTop() + 4, 18, 18)
@@ -308,6 +316,26 @@ public class TrackerScreen extends Screen {
 	}
 
 	// ---- layout ----
+
+	/**
+	 * The given widths, shrunk in proportion if they don't fit side by side (with {@code gap} between
+	 * each) in {@code available}; unchanged if they do.
+	 */
+	static int[] fitWidths(int available, int gap, int... widths) {
+		int total = 0;
+		for (int w : widths) {
+			total += w;
+		}
+		int room = available - gap * (widths.length - 1);
+		int[] out = widths.clone();
+		if (total > room) {
+			double scale = Math.max(0, room) / (double) total;
+			for (int i = 0; i < out.length; i++) {
+				out[i] = (int) (widths[i] * scale);
+			}
+		}
+		return out;
+	}
 
 	private int listLeft() {
 		return PAD;
@@ -902,7 +930,7 @@ public class TrackerScreen extends Screen {
 		// Select the row below (or above, at the end) so repeated deletes walk down the list.
 		int index = indexOf(selectedId);
 		ItemRecord removed = db.remove(selectedId);
-		db.save();
+		db.saveAsync();
 		selectedId = null;
 		refresh();
 		if (!results.isEmpty()) {
@@ -915,7 +943,7 @@ public class TrackerScreen extends Screen {
 
 	private void deleteShown() {
 		int count = db.removeAll(results.stream().map(r -> r.id).toList());
-		db.save();
+		db.saveAsync();
 		selectedId = null;
 		listScroll = 0;
 		refresh();
@@ -1075,7 +1103,7 @@ public class TrackerScreen extends Screen {
 	public void removed() {
 		// Notes are saved as you type into memory; write them out when leaving the screen.
 		if (db.hasUnsavedChanges()) {
-			db.save();
+			db.saveAsync();
 		}
 	}
 

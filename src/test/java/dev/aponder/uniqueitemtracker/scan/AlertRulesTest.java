@@ -28,20 +28,42 @@ class AlertRulesTest {
 		ItemRecord rod = rod();
 		Sighting onSteve = new Sighting("equip:Steve", "Equipped", "Steve", "minecraft:overworld", 1, 64, 2);
 
-		assertFalse(AlertRules.watched(List.of(), rod, onSteve, "Me"));
-		assertTrue(AlertRules.watched(List.of("MLVXFVHT"), rod, onSteve, "Me"));
-		assertTrue(AlertRules.watched(List.of("wazupbutrcup"), rod, onSteve, "Me"));
-		assertTrue(AlertRules.watched(List.of("steve"), rod, onSteve, "Me"));
-		assertFalse(AlertRules.watched(List.of("Alex"), rod, onSteve, "Me"));
+		assertFalse(AlertRules.watched(List.of(), rod, onSteve, "Me", 0L));
+		assertTrue(AlertRules.watched(List.of("MLVXFVHT"), rod, onSteve, "Me", 0L));
+		assertTrue(AlertRules.watched(List.of("wazupbutrcup"), rod, onSteve, "Me", 0L));
+		assertTrue(AlertRules.watched(List.of("steve"), rod, onSteve, "Me", 0L));
+		assertFalse(AlertRules.watched(List.of("Alex"), rod, onSteve, "Me", 0L));
 	}
 
 	@Test
 	void movingItAroundYourOwnInventoryNeverAlerts() {
 		ItemRecord rod = rod();
 		Sighting mine = new Sighting("inv:Wazupbutrcup", "Inventory", "Wazupbutrcup", null, null, null, null);
-		assertFalse(AlertRules.watched(List.of("MLVXFVHT"), rod, mine, "Wazupbutrcup"));
+		assertFalse(AlertRules.watched(List.of("MLVXFVHT"), rod, mine, "Wazupbutrcup", 0L));
 		Sighting chest = new Sighting("container:Chest", "Container: Chest", null, null, null, null, null);
-		assertTrue(AlertRules.watched(List.of("MLVXFVHT"), rod, chest, "Wazupbutrcup"));
+		assertTrue(AlertRules.watched(List.of("MLVXFVHT"), rod, chest, "Wazupbutrcup", 0L));
+	}
+
+	@Test
+	void stashingItYourselfDoesNotAlertButFindingItLaterDoes() {
+		ItemRecord rod = rod();
+		Sighting mine = new Sighting("inv:Wazupbutrcup", "Inventory", "Wazupbutrcup", null, null, null, null);
+		mine.first = 0;
+		mine.last = 10_000;
+		rod.sightings.add(mine);
+		Sighting chest = new Sighting("container:minecraft:overworld:1, 2, 3:Chest", "Container: Chest", null, "minecraft:overworld", 1, 2, 3);
+		rod.sightings.add(chest);
+		assertFalse(AlertRules.watched(List.of("MLVXFVHT"), rod, chest, "Wazupbutrcup", 11_000));
+
+		Sighting ground = new Sighting("ground:minecraft:overworld:abc", "On ground", null, "minecraft:overworld", 5, 64, 5);
+		rod.sightings.add(ground);
+		assertFalse(AlertRules.watched(List.of("MLVXFVHT"), rod, ground, "Wazupbutrcup", 12_000));
+		// Long after it left your hands, turning up somewhere is news.
+		assertTrue(AlertRules.watched(List.of("MLVXFVHT"), rod, ground, "Wazupbutrcup", 10_000 + StrayAlerts.OWN_DROP_GRACE_MS));
+		// Someone else wearing it is always news.
+		Sighting onSteve = new Sighting("equip:Steve", "Equipped", "Steve", "minecraft:overworld", 1, 64, 2);
+		rod.sightings.add(onSteve);
+		assertTrue(AlertRules.watched(List.of("MLVXFVHT"), rod, onSteve, "Wazupbutrcup", 11_000));
 	}
 
 	@Test

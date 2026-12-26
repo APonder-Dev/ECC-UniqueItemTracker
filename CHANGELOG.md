@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+### Fixed
+- Saving no longer freezes the game for a moment with a large item list: the list is written on a
+  background thread, and `items.json` is now compact (about 45% smaller).
+- Items found only through a plugin's custom data are no longer merged together when the tag holds
+  the owner's UUID (e.g. `owner_uuid`) rather than the item's own.
+- Items with no `#code` no longer get logged again as a new item when a number in their lore changes
+  (e.g. "Uses: 5" to "Uses: 4"). Items already split this way are merged back together on load.
+- Putting a watched item in a chest, dropping it or framing it yourself no longer sets off a watch
+  alert; finding it there later, or on someone else, still does.
+- The tracker screen's buttons no longer overlap on narrow windows (e.g. GUI scale 3 at 1280x720).
+
 ## [1.0.0] - 2026-11-05
 
 Initial public release, with support for Minecraft 1.21.1, 1.21.11, 26.1, and 26.3.

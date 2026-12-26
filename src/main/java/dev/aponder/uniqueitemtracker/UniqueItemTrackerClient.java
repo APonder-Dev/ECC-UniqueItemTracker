@@ -175,13 +175,13 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 
 	@Override
 	public Path exportCsv() throws IOException {
-		db.save();
+		db.saveAsync();
 		return db.exportCsv(dataDir.resolve("export-" + Format.fileStamp(System.currentTimeMillis()) + ".csv"));
 	}
 
 	@Override
 	public Path exportShare() throws IOException {
-		db.save();
+		db.saveAsync();
 		String me = Minecraft.getInstance().player != null ? Minecraft.getInstance().player.getName().getString() : "unknown";
 		long now = System.currentTimeMillis();
 		return db.exportShare(dataDir.resolve("shared").resolve("share-" + me + "-" + Format.fileStamp(now) + ".json"), me, now);
@@ -220,7 +220,7 @@ public class UniqueItemTrackerClient implements ClientModInitializer, TrackerAct
 				failed++;
 			}
 		}
-		db.save();
+		db.saveAsync();
 		return I18n.get("msg.uniqueitemtracker.import_result", files.size() - failed, added, updated)
 				+ (failed > 0 ? I18n.get("msg.uniqueitemtracker.import_result_failed_suffix", failed) : "");
 	}
